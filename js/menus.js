@@ -24,6 +24,11 @@ const LICENSE_MIT = ['MIT License', '', 'Copyright (c) 2026 ' + GAME_AUTHOR, '',
   'Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:', '',
   'The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.', '',
   'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.'];
+// неофициальный перевод (как в LICENSE.ru.md); юридическую силу имеет английский текст
+const LICENSE_MIT_RU = ['Лицензия MIT', '', 'Copyright (c) 2026 ' + GAME_AUTHOR, '',
+  'Данная лицензия разрешает лицам, получившим копию данного программного обеспечения и сопутствующей документации (далее — «Программное обеспечение»), безвозмездно использовать Программное обеспечение без ограничений, включая неограниченное право на использование, копирование, изменение, слияние, публикацию, распространение, сублицензирование и/или продажу копий Программного обеспечения, а также лицам, которым предоставляется данное Программное обеспечение, при соблюдении следующих условий:', '',
+  'Указанное выше уведомление об авторском праве и данные условия должны быть включены во все копии или значимые части данного Программного обеспечения.', '',
+  'ДАННОЕ ПРОГРАММНОЕ ОБЕСПЕЧЕНИЕ ПРЕДОСТАВЛЯЕТСЯ «КАК ЕСТЬ», БЕЗ КАКИХ-ЛИБО ГАРАНТИЙ, ЯВНО ВЫРАЖЕННЫХ ИЛИ ПОДРАЗУМЕВАЕМЫХ, ВКЛЮЧАЯ ГАРАНТИИ ТОВАРНОЙ ПРИГОДНОСТИ, СООТВЕТСТВИЯ ПО ЕГО КОНКРЕТНОМУ НАЗНАЧЕНИЮ И ОТСУТСТВИЯ НАРУШЕНИЙ, НО НЕ ОГРАНИЧИВАЯСЬ ИМИ. НИ В КАКОМ СЛУЧАЕ АВТОРЫ ИЛИ ПРАВООБЛАДАТЕЛИ НЕ НЕСУТ ОТВЕТСТВЕННОСТИ ПО КАКИМ-ЛИБО ИСКАМ, ЗА УЩЕРБ ИЛИ ПО ИНЫМ ТРЕБОВАНИЯМ, В ТОМ ЧИСЛЕ ПРИ ДЕЙСТВИИ КОНТРАКТА, ДЕЛИКТЕ ИЛИ ИНОЙ СИТУАЦИИ, ВОЗНИКШИМ ИЗ-ЗА ИСПОЛЬЗОВАНИЯ ПРОГРАММНОГО ОБЕСПЕЧЕНИЯ ИЛИ ИНЫХ ДЕЙСТВИЙ С ПРОГРАММНЫМ ОБЕСПЕЧЕНИЕМ.'];
 const Settings = {
   cur: 0, ret: 'play', lastHover: null,
   open() { if (Game.state !== 'settings') this.ret = Game.state; this.cur = 0; Game.state = 'settings'; Sfx.play('select'); },
@@ -86,31 +91,37 @@ const Settings = {
     this.confirm = false;
     if (this.cCur === 0) Game.resetProgress(); else Sfx.play('select');
   },
-  // экран лицензий: страница «Об игре» и полный текст MIT
+  // экран лицензий: «Об игре», текст MIT на английском (имеет силу) и перевод на русский
   lic: false, licPage: 0,
   updateLic() {
     const z = clickedZone();
     if (tap('back') || tap('settings') || z === 'licback') { this.lic = false; Sfx.play('select'); return; }
-    if (tap('left') || tap('right') || tap('confirm') || z === 'licprev' || z === 'licnext') { this.licPage = 1 - this.licPage; Sfx.play('select'); }
+    const d = tap('left') || z === 'licprev' ? -1 : tap('right') || tap('confirm') || z === 'licnext' ? 1 : 0;
+    if (d) { this.licPage = (this.licPage + d + 4) % 4; Sfx.play('select'); }
   },
   drawLic(ctx) {
     ctx.fillStyle = 'rgba(13,11,20,0.9)'; ctx.fillRect(0, 0, W, H);
     const x0 = 22, w = W - 44, tx = x0 + 9, tw = w - 18;
     panel(ctx, x0, 8, w, H - 16, '#c08cff');
     drawText(ctx, 'ЛИЦЕНЗИИ', W / 2, 13, 8, '#fff4b0', 'center');
-    drawText(ctx, this.licPage === 0 ? 'Об игре · 1/2' : 'Текст лицензии MIT · 2/2', W / 2, 24, 4, '#c08cff', 'center');
+    drawText(ctx, ['Об игре · 1/4', 'Лицензия MIT (English) · 2/4', 'Перевод на русский · 3/4', 'Перевод на русский · 4/4'][this.licPage], W / 2, 24, 4, '#c08cff', 'center');
     let y = 33;
     const para = (str, size, col, gap = 1) => { for (const l of wrapText(ctx, str, tw, size)) { drawText(ctx, l, tx, y, size, col); y += size + 1.4; } y += gap; };
     if (this.licPage === 0) {
       para('Угасающий Фонарь', 6, '#ffd84f', 0);
       para('© 2026 ' + GAME_AUTHOR + ' · лицензия MIT', 5, '#e8e4f0', 2);
-      para('Это открытый проект: код, графику, музыку и звуки можно изучать, менять и распространять, сохранив имя автора и текст лицензии (страница 2).', 4, '#c9c4d6', 3);
+      para('Это открытый проект: код, графику, музыку и звуки можно изучать, менять и распространять, сохранив имя автора и текст лицензии (страница 2, перевод — страницы 3 и 4).', 4, '#c9c4d6', 3);
       para('Исходный код:', 4, '#8a7f9a', 0);
       para(SOURCE_URL, 5, '#9cd1ff', 4);
       para('Шрифт Press Start 2P', 5, '#ffd84f', 0);
       para('© 2012 The Press Start 2P Project Authors. SIL Open Font License 1.1, полный текст — assets/fonts/OFL.txt.', 4, '#c9c4d6', 3);
       para('Сторонних библиотек нет: чистый HTML5 Canvas и WebAudio. На телефоне игра работает в системном WebView.', 4, '#8a7f9a', 0);
-    } else for (const p of LICENSE_MIT) { if (!p) { y += 2; continue; } para(p, 4, p === 'MIT License' ? '#ffd84f' : '#c9c4d6', 0); }
+    } else if (this.licPage === 1) for (const p of LICENSE_MIT) { if (!p) { y += 2; continue; } para(p, 4, p === 'MIT License' ? '#ffd84f' : '#c9c4d6', 0); }
+    else { // перевод на двух страницах: русский текст длиннее английского
+      const part = this.licPage === 2 ? LICENSE_MIT_RU.slice(0, 7) : ['Лицензия MIT (окончание)', '', ...LICENSE_MIT_RU.slice(8)];
+      para('Неофициальный перевод. Юридическую силу имеет английский текст (страница 2).', 4, '#8a7f9a', 2);
+      for (const p of part) { if (!p) { y += 2; continue; } para(p, 4, p.startsWith('Лицензия MIT') ? '#ffd84f' : '#c9c4d6', 0); }
+    }
     const by = H - 21; // кнопки: листать и назад (работают мышью и касанием)
     uiButton(ctx, 'licprev', x0 + 8, by, 18, 10, '<', '#c08cff', true, 5);
     uiButton(ctx, 'licnext', x0 + w - 26, by, 18, 10, '>', '#c08cff', true, 5);
