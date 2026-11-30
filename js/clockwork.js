@@ -111,6 +111,7 @@ function pxLine(c, x0, y0, x1, y1, col, w = 1) {
 const FACE_TONES = {
   ui: { o: '#0d0b14', bez: '#c9822a', hi: '#ffd84f', face: '#1a1426', tick: '#8a7f9a', big: '#ffd84f' },
   far: { o: '#07050c', bez: '#211a2e', hi: '#2e2640', face: '#0c0912', tick: '#211a2e', big: '#2e2640' },
+  broken: { o: '#0d0b14', bez: '#5a5a6a', hi: '#9a9aaa', face: '#16121f', tick: '#4a3f5c', big: '#8a7f9a' }, // сломанные Часы Безвременья
 };
 const FACE_CACHE = {};
 function clockFace(R, tone = 'ui') {
@@ -218,8 +219,8 @@ function placeTraps(m) {
   return out;
 }
 // фон: дальний слой (тусклые шестерни и огромный циферблат) и ближний (бронзовые шестерни и маятники)
-function clockBackdrop(seed) {
-  const rng = mulberry32(seed), bg = { far: [], near: [], pend: [], face: { x: 230, y: 118, R: 62 } };
+function clockBackdrop(seed, o = {}) { // o — размеры слоёв и циферблат (Часовой башне нужен высокий фон)
+  const rng = mulberry32(seed), bg = { far: [], near: [], pend: [], face: o.face || { x: 230, y: 118, R: 62 } };
   const place = (list, tone, area, count, rMin, rMax) => {
     for (let tries = 0; list.length < count && tries < 500; tries++) {
       const R = Math.round(rMin + rng() * (rMax - rMin)), x = rng() * area.w, y = rng() * area.h;
@@ -234,8 +235,8 @@ function clockBackdrop(seed) {
       }
     }
   };
-  place(bg.far, 'far', { w: 470, h: 300 }, 16, 10, 32);
-  place(bg.near, 'near', { w: 590, h: 370 }, 12, 12, 44);
+  place(bg.far, 'far', o.far || { w: 470, h: 300 }, o.farN || (o.far ? 34 : 16), 10, 32);
+  place(bg.near, 'near', o.near || { w: 590, h: 370 }, o.nearN || (o.near ? 28 : 12), 12, 44);
   for (let i = 0; i < 3; i++) bg.pend.push({ x: 80 + i * 200 + rng() * 40, len: 80 + rng() * 50, ph: rng() * 6.28, sp: 1.1 + rng() * 0.4 });
   return bg;
 }
@@ -765,9 +766,10 @@ const TimeShift = {
   spent() { return !!(Game.flags && Game.flags.rewindsLocked); },
   place() { const g = Game; return (REGIONS[g.region] && REGIONS[g.region].name) || (g.map && g.map.name) || ''; },
   stamp() { const d = JSON.parse(JSON.stringify(Game.snapshot())); d.meta = { place: this.place(), time: Game.playTime }; return d; },
-  blocked() { return Game.map && isSecretMap(Game.map.id); },
+  blocked() { return Game.map && (isSecretMap(Game.map.id) || Game.map.id === 'slime' || Game.flags.clockBroken); }, // у слизней — только «Домой», сломанные — ничего
   mark() {
     const g = Game;
+    if (g.flags.clockBroken) return g.player.deny('Часы сломаны');
     if (this.blocked()) return g.player.deny('Здесь время не держит отметок');
     if (this.spent()) return g.player.deny('Возвраты исчерпаны — отметка уже не поможет');
     g.timeMark = this.stamp();
@@ -802,10 +804,11 @@ const TimeShift = {
     if (!sh.done && sh.t >= 0.75) {
       sh.done = true;
       // дата мира, рекорд и счётчик возвратов не откатываются
-      const keep = { dateShift: g.flags.dateShift || 0, scoreSent: !!g.flags.scoreSent, used: g.flags.rewindsUsed || 0, locked: !!g.flags.rewindsLocked, lv: g.flags.clockLevel || 0 };
+      const keep = { dateShift: g.flags.dateShift || 0, scoreSent: !!g.flags.scoreSent, used: g.flags.rewindsUsed || 0, locked: !!g.flags.rewindsLocked, lv: g.flags.clockLevel || 0, path: g.flags.clockPath || null, winter: !!g.flags.clockWinter, tower: g.flags.tower || null };
       g.loadGame(sh.target);
       g.flags.dateShift = keep.dateShift; g.flags.scoreSent = g.flags.scoreSent || keep.scoreSent;
       g.flags.rewindsUsed = keep.used; g.flags.clockLevel = Math.max(keep.lv, g.flags.clockLevel || 0); g.flags.rewindsLocked = keep.locked || this.left() <= 0;
+      if (keep.path) g.flags.clockPath = keep.path; if (keep.winter) g.flags.clockWinter = true; if (keep.tower) g.flags.tower = keep.tower; // выбор пути — навсегда, возврат его не отменит
       applyWinterOverworld(g.maps.over);
       if (sh.dir > 0) g.timePresent = null;
       g.state = 'timeshift';
@@ -837,7 +840,54 @@ const ClockUI = {
   open(ret = 'play') {
     const d = gameDate();
     Object.assign(this, { day: d.getDate(), month: d.getMonth(), field: 1, ret, t: 0, spin: 0 });
-    Game.state = 'clock'; Sfx.play('tock');
+    const f = Game.flags; if (this.tab >= this.tabs().length || (!f.clockPath && !f.clockWinter)) this.tab = 0; // ничего ещё не выбрано — сначала выбор
+    if (!this.canPick(this.pathSel)) this.pathSel = [0, 1, 2].find(i => this.canPick(i)) ?? 0;
+    Game.state = 'clock'; Sfx.play(Game.flags.clockBroken ? 'deny' : 'tock');
+  },
+  hasDrop() { return Game.player.inventory.some(i => i.relic === 'emerald'); },
+  inSlime() { return Game.map && Game.map.id === 'slime'; },
+  // вкладки: путь, возврат (у слизней — «Домой»), «Дата» (Зима — обычная функция) и вкладка пути, выбранного навсегда
+  tabs() {
+    const f = Game.flags, p = f.clockPath, out = ['ПУТЬ', this.inSlime() ? 'ДОМОЙ' : 'ВОЗВРАТ'];
+    if (f.clockWinter) out.push('ДАТА');
+    if (p === 'slime' && !(f.emerald && f.emerald.set)) out.push('КАПЛЯ');
+    if (p === 'tower') out.push('МАРШРУТ');
+    return out;
+  },
+  tabIndex(name) { return Math.max(0, this.tabs().indexOf(name)); },
+  pathSel: 0, pathArm: 0,
+  // три пути: что нужно, чтобы выбрать
+  paths() {
+    const f = Game.flags, n = typeof Emerald !== 'undefined' ? Emerald.count() : 0, lv = f.clockLevel || 0;
+    return [
+      { id: 'winter', name: 'Вечная Зима', col: '#9cd1ff', icon: 'winter', need: 'ничего', ok: true, desc: 'Обычные часы: перевод даты, зимой — Вечная Зима. Другие пути не закроются.' },
+      { id: 'slime', name: 'Мир Слизней', col: '#8fd14f', icon: 'em_drop', need: `осколки Капли ${Math.min(n, 6)}/6`, ok: n >= 6, desc: 'Вставь Изумрудную Каплю в часы — слизни построят портал. Домой — лишь однажды.' },
+      { id: 'tower', name: 'Часовая башня', col: '#ffd84f', icon: 'clock', need: `пружина часов ${Math.min(lv, 2)}/2`, ok: lv >= 2, desc: 'Тропа к тайной двери. Внутри — испытания и Смотритель.' },
+    ];
+  },
+  // можно ли ещё взять карточку: Зиму — пока не взята (в любой момент), Слизней или Башню — пока не выбран ни один из них
+  canPick(i) {
+    const f = Game.flags, p = this.paths()[i]; if (!p) return false;
+    return p.id === 'winter' ? !f.clockWinter : !f.clockPath;
+  },
+  choosePath(id) {
+    const g = Game, f = g.flags;
+    this.pathArm = 0;
+    Sfx.play('clockset'); Sfx.play('level'); FX.screenFlash(0.45, { winter: '#9cd1ff', slime: '#8fd14f', tower: '#ffd84f' }[id]); Music.duck(-8, 1);
+    const P = this.paths().find(x => x.id === id);
+    if (id === 'winter') { // обычная функция часов: ничего не закрывает, выбор пути остаётся
+      f.clockWinter = true;
+      g.toast(f.clockPath ? 'Часы научились переводить дату' : 'Часы научились переводить дату. Мир Слизней и Часовая башня ещё ждут выбора', P.col);
+      g.hint('pathwinter', 'Теперь Часы переводят дату мира — вкладка «Дата». Декабрь, январь, февраль — зима. Вкладка «Путь» осталась: Мир Слизней или Часовую башню можно выбрать потом.');
+      this.tab = this.tabIndex('ДАТА'); g.saveGame(); return;
+    }
+    f.clockPath = id;
+    g.toast('Путь выбран: ' + P.name + '. Другой путь закрыт навсегда', P.col);
+    if (id !== 'slime' && g.quests.q_emerald && g.quests.q_emerald.state === 'active') { g.quests.q_emerald.state = 'closed'; if (typeof Emerald !== 'undefined') Emerald.list = []; }
+    if (id === 'slime') g.hint('pathslime', 'Вкладка «Капля»: вставь Изумрудную Каплю в часы. Если Капли ещё нет — Хранитель гробниц сам тебя найдёт.');
+    if (id === 'tower') ClockTower.activateRoute();
+    this.tab = this.tabIndex(id === 'slime' ? 'КАПЛЯ' : 'МАРШРУТ');
+    g.saveGame();
   },
   close() { Game.state = this.ret === 'inventory' ? 'inventory' : 'play'; Sfx.play('select'); },
   change(f, dv) {
@@ -849,11 +899,18 @@ const ClockUI = {
     this.t += dt; this.spin *= Math.exp(-4 * dt);
     const z = clickedZone();
     if (tap('back') || tap('inv') || z === 'ckclose') return this.close();
-    if (Input.hit(['Digit1', 'Digit2', 'KeyQ']) || (z && z.startsWith('cktab:'))) { // вкладки: дата / возврат
-      this.tab = z && z.startsWith('cktab:') ? +z.split(':')[1] : Input.hit(['Digit1']) ? 0 : Input.hit(['Digit2']) ? 1 : 1 - this.tab;
-      Sfx.play('select'); return;
+    if (Game.flags.clockBroken) { if (tap('confirm')) this.close(); return; } // сломанные часы ничего не умеют
+    const nt = this.tabs().length;
+    if (Input.hit(['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ']) || (z && z.startsWith('cktab:'))) { // вкладки
+      this.tab = z && z.startsWith('cktab:') ? +z.split(':')[1] : Input.hit(['Digit1']) ? 0 : Input.hit(['Digit2']) ? 1 : Input.hit(['Digit3']) ? 2 : Input.hit(['Digit4']) ? 3 : (this.tab + 1) % nt;
+      this.tab = Math.min(this.tab, nt - 1); Sfx.play('select'); return;
     }
-    if (this.tab === 1) {
+    const name = this.tabs()[this.tab];
+    if (name === 'ПУТЬ') return this.updatePath(z);
+    if (name === 'КАПЛЯ') { if ((Input.hit(['KeyE', 'Enter', 'Space']) || z === 'dropins') && this.hasDrop()) DropGame.open(); return; }
+    if (name === 'МАРШРУТ') return;
+    if (name === 'ДОМОЙ') { if (Input.hit(['KeyR', 'KeyE', 'Enter']) || z === 'tmhome') SlimeStory.askHome(); return; }
+    if (name === 'ВОЗВРАТ') {
       if (Input.hit(['KeyE', 'Enter', 'Space']) || z === 'tmmark') return TimeShift.mark();
       if (Input.hit(['KeyR']) || z === 'tmback') return TimeShift.back();
       if (Input.hit(['KeyF']) || z === 'tmnow') return TimeShift.forward();
@@ -865,6 +922,21 @@ const ClockUI = {
     if (tap('down')) this.change(this.field, -1);
     if (Input.hit(['KeyR']) || z === 'ckreal') return this.apply(true);
     if (Input.hit(['KeyE', 'Enter', 'Space']) || z === 'ckok') return this.apply(false);
+  },
+  updatePath(z) {
+    this.pathArm = Math.max(0, this.pathArm - 1 / 60);
+    const f = Game.flags; if (f.clockPath && f.clockWinter) return; // всё уже выбрано
+    const P = this.paths();
+    if (tap('left')) { this.pathSel = (this.pathSel + 2) % 3; this.pathArm = 0; Sfx.play('select'); }
+    if (tap('right')) { this.pathSel = (this.pathSel + 1) % 3; this.pathArm = 0; Sfx.play('select'); }
+    if (z && z.startsWith('ckpath:')) { const i = +z.split(':')[1]; if (i !== this.pathSel) { this.pathSel = i; this.pathArm = 0; Sfx.play('select'); return; } }
+    if (!(Input.hit(['KeyE', 'Enter', 'Space']) || (z && z.startsWith('ckpath:')) || z === 'ckchoose')) return;
+    const p = P[this.pathSel];
+    if (!this.canPick(this.pathSel)) return Game.player.deny(p.id === 'winter' ? 'Часы уже переводят дату' : f.clockPath === p.id ? 'Этот путь уже выбран' : 'Этот путь закрыт навсегда');
+    if (p.id === 'winter') return this.choosePath('winter'); // обычная функция — без подтверждения, ничего не закрывает
+    if (!p.ok) return Game.player.deny('Нужно: ' + p.need);
+    if (this.pathArm > 0) return this.choosePath(p.id);
+    this.pathArm = 4; Sfx.play('deny');
   },
   apply(real) {
     const g = Game, was = isWinter();
@@ -892,18 +964,26 @@ const ClockUI = {
   draw(u) {
     const T_ = TouchUI.enabled, k = lbl => (T_ ? lbl.replace(/^\[[^\]]+\] /, '') : lbl), t = Game.time, g = Game;
     u.fillStyle = 'rgba(7,5,12,0.72)'; u.fillRect(0, 0, W, H);
-    const x0 = 34, y0 = 16, w = 252, h = 148;
-    panel(u, x0, y0, w, h, this.tab ? '#c08cff' : '#ffd84f', 'rgba(13,11,20,0.97)');
-    drawText(u, 'ЧАСЫ БЕЗВРЕМЕНЬЯ', x0 + 8, y0 + 6, 7, '#fff4b0');
-    ['ДАТА', 'ВОЗВРАТ'].forEach((nm, i) => { // вкладки
-      const bx = x0 + w - 110 + i * 52, on = this.tab === i, col = i ? '#c08cff' : '#ffd84f';
-      zone('cktab:' + i, bx, y0 + 4, 48, 11);
-      panel(u, bx, y0 + 4, 48, 11, on ? col : '#2a2238', on ? 'rgba(58,48,80,0.98)' : 'rgba(20,16,32,0.95)');
-      drawText(u, (T_ ? '' : (i + 1) + ' ') + nm, bx + 24, y0 + 7, 4, on ? '#fff4b0' : '#5a5a6a', 'center');
+    const x0 = 34, y0 = 16, w = 252, h = 148, tabs = this.tabs(), TC = ['#ffd84f', '#c08cff', '#8fd14f'];
+    if (this.tab >= tabs.length) this.tab = 0;
+    if (g.flags.clockBroken) return this.drawBroken(u, x0, y0, w, h, k);
+    const TCN = { 'ПУТЬ': '#fff4b0', 'ВОЗВРАТ': '#c08cff', 'ДОМОЙ': '#8fd14f', 'ДАТА': '#9cd1ff', 'КАПЛЯ': '#8fd14f', 'МАРШРУТ': '#ffd84f' }, tcol = i => TCN[tabs[i]] || TC[i];
+    panel(u, x0, y0, w, h, tcol(this.tab), 'rgba(13,11,20,0.97)');
+    drawText(u, 'ЧАСЫ БЕЗВРЕМЕНЬЯ', x0 + 8, y0 + 6, tabs.length > 3 ? 5 : tabs.length > 2 ? 6 : 7, '#fff4b0');
+    tabs.forEach((nm, i) => { // вкладки
+      const bw = tabs.length > 3 ? 37 : tabs.length > 2 ? 40 : 48, gp = tabs.length > 3 ? 2 : 3, bx = x0 + w - 6 - (tabs.length - i) * (bw + gp), on = this.tab === i;
+      zone('cktab:' + i, bx, y0 + 4, bw, 11);
+      panel(u, bx, y0 + 4, bw, 11, on ? tcol(i) : '#2a2238', on ? 'rgba(58,48,80,0.98)' : 'rgba(20,16,32,0.95)');
+      drawText(u, (T_ ? '' : (i + 1) + ' ') + nm, bx + bw / 2, y0 + 7, 4, on ? '#fff4b0' : '#5a5a6a', 'center');
     });
-    divider(u, x0 + 8, y0 + 18, w - 16, this.tab ? '#5a3a7a' : '#8a6a2a');
+    divider(u, x0 + 8, y0 + 18, w - 16, '#4a3f5c');
     const cx = x0 + 46, cy = y0 + 64, R = 32;
-    if (this.tab === 1) return this.drawBack(u, x0, y0, w, h, cx, cy, R, k, t);
+    const name = tabs[this.tab];
+    if (name === 'ПУТЬ') return this.drawPath(u, x0, y0, w, h, k, t);
+    if (name === 'КАПЛЯ') return this.drawDrop(u, x0, y0, w, h, cx, cy, R, k, t);
+    if (name === 'МАРШРУТ') return this.drawRoute(u, x0, y0, w, h, cx, cy, R, k, t);
+    if (name === 'ДОМОЙ') return this.drawHome(u, x0, y0, w, h, cx, cy, R, k, t);
+    if (name === 'ВОЗВРАТ') return this.drawBack(u, x0, y0, w, h, cx, cy, R, k, t);
     // циферблат-календарь: короткая стрелка — месяц (12 месяцев на 12 делениях), длинная — день
     const aH = (this.month + (this.day - 1) / daysIn(this.month)) / 12 * Math.PI * 2 - Math.PI / 2 + this.spin * 0.5;
     const aM = (this.day - 1) / daysIn(this.month) * Math.PI * 2 - Math.PI / 2 + this.spin * 2;
@@ -934,6 +1014,95 @@ const ClockUI = {
     uiButton(u, 'ckok', x0 + 8, by, 96, 11, k('[E] Перевести время'), '#ffd84f', true, 4);
     uiButton(u, 'ckreal', x0 + 110, by, 82, 11, k('[R] Настоящее время'), '#9cd1ff', !!g.flags.dateShift, 4);
     uiButton(u, 'ckclose', x0 + 198, by, 48, 11, k('[Esc] Назад'), '#8a7f9a', true, 4);
+  },
+  // вкладка «Путь»: три карточки, выбор один раз навсегда
+  drawPath(u, x0, y0, w, h, k, t) {
+    const f = Game.flags, chosen = f.clockPath, P = this.paths(), cw = 76, ch = 92, gap = 6, sx = x0 + Math.round((w - (cw * 3 + gap * 2)) / 2), sy = y0 + 24;
+    P.forEach((p, i) => {
+      const isCh = p.id === 'winter' ? !!f.clockWinter : chosen === p.id, closed = p.id !== 'winter' && chosen && !isCh;
+      const x = sx + i * (cw + gap), sel = i === this.pathSel && !isCh && !closed;
+      zone('ckpath:' + i, x, sy, cw, ch);
+      panel(u, x, sy, cw, ch, isCh ? p.col : sel ? '#fff4b0' : closed ? '#2a2238' : '#4a3f5c', isCh ? 'rgba(40,34,20,0.98)' : sel ? 'rgba(46,38,60,0.98)' : 'rgba(18,14,28,0.95)');
+      u.globalAlpha = closed ? 0.35 : 1;
+      const ix = x + cw / 2 - 8, iy = sy + 6;
+      if (p.icon === 'winter') { u.fillStyle = '#9cd1ff'; for (let a = 0; a < 6; a++) { const an = a / 6 * Math.PI * 2; for (let r = 1; r < 8; r++) u.fillRect(Math.round(ix + 8 + Math.cos(an) * r), Math.round(iy + 8 + Math.sin(an) * r), 1, 1); } u.fillStyle = '#ffffff'; u.fillRect(ix + 7, iy + 7, 2, 2); }
+      else if (HD.i16[p.icon]) u.drawImage(HD.i16[p.icon].img, ix, iy);
+      wrapText(u, p.name, cw - 8, 5).forEach((l, j) => drawText(u, l, x + cw / 2, sy + 26 + j * 7, 5, closed ? '#5a5a6a' : p.col, 'center'));
+      u.globalAlpha = 1;
+      if (isCh) drawText(u, 'ВЫБРАН', x + cw / 2, sy + 42, 4, p.col, 'center');
+      else if (closed) drawText(u, 'ЗАКРЫТ', x + cw / 2, sy + 42, 4, '#8a7f9a', 'center');
+      else drawText(u, 'нужно:', x + cw / 2, sy + 42, 4, '#8a7f9a', 'center');
+      u.globalAlpha = closed ? 0.35 : 1;
+      drawText(u, p.need, x + cw / 2, sy + 49, 4, p.ok ? '#8fd14f' : '#ff8c5a', 'center');
+      wrapText(u, p.desc, cw - 8, 4).slice(0, 5).forEach((l, j) => drawText(u, l, x + 4, sy + 58 + j * 6, 4, '#c9c4d6'));
+      u.globalAlpha = 1;
+    });
+    const by = y0 + h - 16;
+    const p = P[this.pathSel], can = this.canPick(this.pathSel), armed = this.pathArm > 0 && p.id !== 'winter';
+    if (can) {
+      const note = p.id === 'winter' ? 'Зима — обычная функция часов: выбор пути останется.' : armed ? 'Нажми ещё раз: другой путь закроется навсегда!' : 'Мир Слизней или Часовая башня — только один, навсегда.';
+      drawText(u, note, x0 + w / 2, by - 8, 4, armed ? (Math.sin(t * 8) > 0 ? '#ffd84f' : '#ff8c5a') : '#8a7f9a', 'center');
+      uiButton(u, 'ckchoose', x0 + 8, by, 120, 11, k((armed ? '[E] Да, выбрать: ' : '[E] Выбрать: ') + p.name), p.ok ? p.col : '#4a3f5c', p.ok, 4);
+    } else drawText(u, chosen && f.clockWinter ? 'Всё выбрано. Вкладки — справа.' : chosen ? 'Путь выбран навсегда. Зиму можно взять в любой момент.' : 'Часы уже переводят дату. Выбери Мир Слизней или Башню.', x0 + 10, by + 2, 4, '#8a7f9a');
+    uiButton(u, 'ckclose', x0 + 198, by, 48, 11, k('[Esc] Назад'), '#8a7f9a', true, 4);
+  },
+  // вкладка «Маршрут»: куда ведёт тропа к Часовой башне
+  drawRoute(u, x0, y0, w, h, cx, cy, R, k, t) {
+    const f = Game.flags, tw = f.tower || {}, s = tw.site;
+    drawFace(u, cx, cy, R, 'ui', t * 0.4 - Math.PI / 2, Math.atan2(1, 1) + Math.sin(t * 2) * 0.1, '#ffd84f'); // стрелка смотрит на юго-восток, на край мира
+    drawText(u, 'стрелка ведёт', cx, cy + R + 5, 4, '#8a7f9a', 'center');
+    const fx = x0 + 96;
+    drawText(u, 'Часовая башня', fx, y0 + 24, 5, '#ffd84f');
+    const lines = tw.done ? 'Ты поднял{ся|ась} на вершину и остановил{|а} Смотрителя Времени. Дверь башни открыта для тебя всегда.'
+      : 'По поверхности мира светится золотая тропа: она ведёт от тебя к тайной двери в самом углу мира, на юго-востоке. На карте мира [M] дверь отмечена целью. Внутри — этажи испытаний: маятники, шестерни, стрелки, заводные стражи. Наверху ждёт Смотритель Времени.';
+    wrapText(u, lines, 144, 4).forEach((l, i) => drawText(u, l, fx, y0 + 35 + i * 6, 4, '#c9c4d6'));
+    if (s) drawText(u, `Дверь: клетка ${s.x}, ${s.y}`, fx, y0 + 108, 4, '#8a7f9a');
+    uiButton(u, 'ckclose', x0 + 198, y0 + h - 16, 48, 11, k('[Esc] Назад'), '#8a7f9a', true, 4);
+  },
+  // вкладка «Капля»: вставить Изумрудную Каплю (мини-игра DropGame в js/slimestory.js)
+  drawDrop(u, x0, y0, w, h, cx, cy, R, k, t) {
+    drawFace(u, cx, cy, R, 'ui', t * 0.3 - Math.PI / 2, t * 2 - Math.PI / 2, '#8fd14f');
+    const ic = HD.i16.em_drop, has = this.hasDrop(); if (ic && has) u.drawImage(ic.img, cx - 8, cy - R - 14 + Math.round(Math.sin(t * 3)));
+    drawText(u, 'гнездо для Капли', cx, cy + R + 5, 4, '#8a7f9a', 'center');
+    const fx = x0 + 96;
+    drawText(u, 'Изумрудная Капля', fx, y0 + 24, 5, '#8fd14f');
+    wrapText(u, 'В корпусе часов есть гнездо. Капля пройдёт к нему сквозь три вращающихся кольца — вставляй её, когда вырез кольца окажется прямо под ней. Промахнёшься — Капля выскочит, и придётся заново.', 144, 4).forEach((l, i) => drawText(u, l, fx, y0 + 36 + i * 6, 4, '#c9c4d6'));
+    const n = typeof Emerald !== 'undefined' ? Emerald.count() : 0;
+    const note = has ? 'Что будет дальше — не знает никто.' : n >= 6 ? 'Капли пока нет. Осколки собраны — Хранитель гробниц сам тебя найдёт.' : `Капли пока нет: собери осколки (${n}/6) — Хранитель гробниц сам тебя найдёт.`;
+    wrapText(u, note, 144, 4).forEach((l, i) => drawText(u, l, fx, y0 + 94 + i * 6, 4, has ? '#8a7f9a' : '#ff8c5a'));
+    const by = y0 + h - 16;
+    uiButton(u, 'dropins', x0 + 8, by, 110, 11, k('[E] Вставить Каплю'), '#8fd14f', has, 4);
+    uiButton(u, 'ckclose', x0 + 198, by, 48, 11, k('[Esc] Назад'), '#8a7f9a', true, 4);
+  },
+  // вкладка «Домой» в Мире Слизней: единственный возврат, после него мир закроется
+  drawHome(u, x0, y0, w, h, cx, cy, R, k, t) {
+    const g = Game, armed = SlimeStory.armT > 0;
+    drawFace(u, cx, cy, R, 'ui', -t * 0.5 - Math.PI / 2, -t * 3 - Math.PI / 2, '#8fd14f');
+    drawText(u, 'один возврат', cx, cy + R + 5, 4, '#8fd14f', 'center');
+    const fx = x0 + 96;
+    drawText(u, 'Вернуться домой', fx, y0 + 24, 5, '#8fd14f');
+    wrapText(u, 'Капля даёт часам один-единственный возврат: время откатится к мигу, когда портала ещё не было, и ты окажешься в Шепчущем лесу. Вещи и опыт останутся с тобой.', 144, 4).forEach((l, i) => drawText(u, l, fx, y0 + 35 + i * 6, 4, '#c9c4d6'));
+    wrapText(u, 'Мир Слизней закроется навсегда, а часы этого не выдержат. Всё, что не успел{|а} здесь, останется здесь.', 144, 4).forEach((l, i) => drawText(u, l, fx, y0 + 72 + i * 6, 4, '#ff8c5a'));
+    if (armed) drawText(u, 'Нажми ещё раз, чтобы вернуться', fx, y0 + 100, 4, Math.sin(t * 8) > 0 ? '#ffd84f' : '#ff8c5a');
+    const by = y0 + h - 16;
+    uiButton(u, 'tmhome', x0 + 8, by, 110, 11, k(armed ? '[R] Да, домой' : '[R] Вернуться домой'), armed ? '#ff8c5a' : '#8fd14f', SlimeStory.canGoHome(), 4);
+    uiButton(u, 'ckclose', x0 + 198, by, 48, 11, k('[Esc] Назад'), '#8a7f9a', true, 4);
+  },
+  // сломанные часы: стрелки замерли, стекло в трещинах
+  drawBroken(u, x0, y0, w, h, k) {
+    panel(u, x0, y0, w, h, '#5a5a6a', 'rgba(13,11,20,0.97)');
+    drawText(u, 'ЧАСЫ БЕЗВРЕМЕНЬЯ', x0 + 8, y0 + 6, 7, '#8a7f9a');
+    divider(u, x0 + 8, y0 + 18, w - 16, '#3a3050');
+    const cx = x0 + 46, cy = y0 + 64, R = 32;
+    drawFace(u, cx, cy, R, 'broken', -Math.PI / 2 + 0.6, -Math.PI / 2 + 2.2, '#5a5a6a');
+    u.fillStyle = '#e8e4f0';
+    for (const [a, len] of [[0.3, 30], [1.5, 22], [2.7, 28], [3.8, 18], [5.0, 26]]) for (let r = 3; r < len; r++) u.fillRect(Math.round(cx + Math.cos(a + Math.sin(r * 0.6) * 0.12) * r), Math.round(cy + Math.sin(a + Math.sin(r * 0.6) * 0.12) * r), 1, 1);
+    drawText(u, 'стрелки замерли', cx, cy + R + 5, 4, '#5a5a6a', 'center');
+    const fx = x0 + 96;
+    drawText(u, 'Часы сломаны', fx, y0 + 24, 5, '#ff8c5a');
+    wrapText(u, 'Они треснули, когда вернули тебя домой из Мира Слизней. Дату мира больше не перевести, время не повернуть.', 144, 4).forEach((l, i) => drawText(u, l, fx, y0 + 36 + i * 6, 4, '#c9c4d6'));
+    drawText(u, 'Сейчас в мире: ' + dateText(gameDate()), fx, y0 + 70, 4, '#8a7f9a');
+    uiButton(u, 'ckclose', x0 + 198, y0 + h - 16, 48, 11, k('[Esc] Назад'), '#8a7f9a', true, 4);
   },
   drawBack(u, x0, y0, w, h, cx, cy, R, k, t) {
     const g = Game, M = g.timeMark, P = g.timePresent, blocked = TimeShift.blocked();

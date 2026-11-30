@@ -340,10 +340,12 @@ function regionAt(m, px, py) {
   if (m.id === 'over') {
     if (tx >= RUINS.x0 && tx < RUINS.x1 + 1 && ty >= RUINS.y0 && ty < RUINS.y1 + 1) return 'ruins';
     if (tx >= CITY.x0 && tx < CITY.x1 + 1 && ty >= CITY.y0 && ty < CITY.y1 + 1) return 'village';
+    if (NewYear.inHollow(tx, ty)) return 'ny_hollow'; // Морозная лощина (Новый год)
     return Math.hypot(tx - GROVE.x - 0.5, ty - GROVE.y - 0.5) < GROVE.r ? 'grove' : 'forest';
   }
   if (m.id === 'backrooms') return 'backrooms';
   if (m.id === 'clock') return 'clock';
+  if (m.id === 'tower') return ClockTower.region(m, tx, ty);
   if (m.id === 'slime') return slimeRegion(m, tx, ty);
   if (m.id === 'winter') return winterRegion(tx, ty);
   if (m.id === 'grave') return tx >= CRYPT.x0 && tx < CRYPT.x1 + 1 && ty >= CRYPT.y0 && ty < CRYPT.y1 + 1 ? 'crypt' : 'grave';
@@ -352,7 +354,7 @@ function regionAt(m, px, py) {
 }
 
 // тайные места, которых нет на карте мира: Закулисье и Сердце Часов
-function isSecretMap(id) { return id === 'backrooms' || id === 'clock'; }
+function isSecretMap(id) { return id === 'backrooms' || id === 'clock' || id === 'tower'; }
 
 // ---------- коллизии ----------
 function solidAt(m, tx, ty) { return SOLID.has(tget(m, tx, ty)); }

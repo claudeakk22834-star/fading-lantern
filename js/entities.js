@@ -376,7 +376,7 @@ function updateProjectiles(dt) {
         FX.burst(pr.x, pr.y, 8, ['#ffd84f', '#ff8c5a', '#ffffff'], 60, 0.35); break;
       }
     } else if (dist(pr.x, pr.y, p.x, p.cy) < pr.r + 5) {
-      if (hurtPlayer(pr.atk, pr.x, pr.y, { mult: pr.mult || 1, chill: pr.kind === 'icicle' ? 12 : 0 })) pr.dead = true;
+      if (hurtPlayer(pr.atk, pr.x, pr.y, { mult: pr.mult || 1, chill: pr.kind === 'icicle' ? 12 : pr.kind === 'snowball' ? 8 : 0 })) pr.dead = true;
     }
   }
   g.projs = g.projs.filter(q => !q.dead);
@@ -399,6 +399,13 @@ function drawProjectile(ctx, pr, camX, camY, glowPass) {
     ctx.fillStyle = '#10301a'; ctx.fillRect(x - 3, y - 2, 6, 5); ctx.fillStyle = glowPass ? '#e8ff9a' : '#6fcf5a'; ctx.fillRect(x - 2, y - 1, 4, 3); ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 1, y - 1, 1, 1);
   } else if (pr.kind === 'bubble') { // пузырь
     ctx.fillStyle = glowPass ? '#ffffff' : '#9cd1ff'; ctx.fillRect(x - 2, y - 3, 4, 1); ctx.fillRect(x - 2, y + 2, 4, 1); ctx.fillRect(x - 3, y - 2, 1, 4); ctx.fillRect(x + 2, y - 2, 1, 4); ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 1, y - 2, 1, 1);
+  } else if (pr.kind === 'snowball') { // снежок злого снеговика
+    ctx.fillStyle = '#0d0b14'; pixelCircle(ctx, x, y, 3); ctx.fillStyle = glowPass ? '#ffffff' : '#c4d6e6'; pixelCircle(ctx, x, y, 2); ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 1, y - 1, 1, 1);
+  } else if (pr.kind === 'gear') { // латунная шестерёнка Смотрителя Времени
+    const a = Game.time * 14;
+    ctx.fillStyle = '#0d0b14'; ctx.fillRect(x - 3, y - 3, 6, 6); ctx.fillStyle = glowPass ? '#fff4b0' : '#c9822a'; ctx.fillRect(x - 2, y - 2, 4, 4);
+    ctx.fillStyle = '#ffd84f'; for (let k = 0; k < 4; k++) ctx.fillRect(Math.round(x + Math.cos(a + k * 1.57) * 3), Math.round(y + Math.sin(a + k * 1.57) * 3), 1, 1);
+    ctx.fillStyle = '#0d0b14'; ctx.fillRect(x, y, 1, 1);
   } else if (pr.kind === 'bone') {
     const f = Math.floor(Game.time * 12) % 2;
     ctx.fillStyle = '#e8e4f0'; if (f) ctx.fillRect(x - 3, y, 6, 1); else ctx.fillRect(x, y - 3, 1, 6);

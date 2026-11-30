@@ -10,8 +10,9 @@ const ENDINGS = {
   home: { name: 'Дорога домой', color: '#9cd1ff', len: 22, cuts: [3, 10.4] },
   stay: { name: 'Хранител{ь|ьница} Фонаря', color: '#ffd84f', len: 22, cuts: [6.8, 15] },
   secret: { name: 'Уровень 0', color: '#d6c46a', len: 24, cuts: [4, 12, 17.6] },
+  newyear: { name: 'Новогодняя ночь', color: '#ff8c5a', len: 26, cuts: [] }, // js/newyear.js: Звезда на ёлке, отсчёт, салют
 };
-const ENDING_IDS = ['home', 'stay', 'secret'];
+const ENDING_IDS = ['home', 'stay', 'secret', 'newyear'];
 const HOME_RIFT = { x: 53 * TILE + 8, y: 19 * TILE + 8 }; // у северного края арены Короля
 const ENDING_CAPTIONS = {
   home: [
@@ -29,6 +30,13 @@ const ENDING_CAPTIONS = {
     [11.0, 14.6, 'Гром ковал, Мира варила эликсиры, а Ора впервые улыбалась.'],
     [15.4, 18.4, 'Мой дом теперь здесь.'],
     [18.8, 21.6, 'И пока горит мой фонарь, тьма не вернётся.'],
+  ],
+  newyear: [
+    [0.4, 3.4, 'Последний вечер года. Весь Аркхольм собрался на площади.'],
+    [3.8, 7.6, 'Дед Мороз поднял Звезду, и она сама поплыла к верхушке ёлки.'],
+    [14.8, 18.2, 'Ёлка вспыхнула огнями, а небо — салютом.'],
+    [18.6, 22.0, 'Гром пускал ракеты, Мира раздавала мандарины, а Ора смеялась громче всех.'],
+    [22.4, 25.6, 'В эту ночь тьма даже не пыталась вернуться.'],
   ],
   secret: [
     [0.5, 3.6, 'Я шагнул{|а} в трещину. Но она вела не домой.'],
@@ -153,11 +161,11 @@ const Ending = {
   start(kind) {
     Object.assign(this, { kind, t: 0, phase: 'scene', parts: [], once: {}, creditsT: 0, lines: null, fwT: 0, newRecord: false });
     const g = Game, p = g.player;
-    p.x = HOME_RIFT.x; p.y = HOME_RIFT.y + 26; p.dir = 'up'; p.resetTimers && p.resetTimers();
+    if (kind !== 'newyear') { p.x = HOME_RIFT.x; p.y = HOME_RIFT.y + 26; p.dir = 'up'; } p.resetTimers && p.resetTimers();
     this.unlock(kind);
-    if (!g.flags.scoreSent) this.submitRecord(kind, g.playTime);
+    if (!g.flags.scoreSent && kind !== 'newyear') this.submitRecord(kind, g.playTime); // праздник — не прохождение: рекорд не отправляется
     g.state = 'ending'; FX.reset(); Music.duck(-12, 1.5);
-    Sfx.play(kind === 'stay' ? 'rest' : 'flash');
+    Sfx.play(kind === 'stay' ? 'rest' : kind === 'newyear' ? 'clockset' : 'flash');
   },
   // ---------- рекорд Миниапки ----------
   // Время прохождения до любой концовки, «минуты.секунды» (87 мин 21 с = 87.21), меньше — лучше.
@@ -181,6 +189,7 @@ const Ending = {
   track() {
     const k = this.kind, cr = this.phase === 'credits';
     if (k === 'stay') return 'victory';
+    if (k === 'newyear') return 'newyear';
     if (k === 'secret' && !cr && this.t >= 3.8) return 'backrooms';
     return 'title';
   },
@@ -220,7 +229,8 @@ const Ending = {
           if (Math.random() < 0.5) Sfx.play('ember');
         }
       }
-    } else {
+    } else if (k === 'newyear') NewYear.endingEvents(this, dt);
+    else {
       this.at('glitch', 2.2, () => { Sfx.play('immune'); FX.addTrauma(0.6); });
       this.at('fall', 3.8, () => { FX.screenFlash(1, '#d6c46a'); Sfx.play('slam'); });
       this.at('tag', 12.2, () => Sfx.play('immune'));
@@ -248,6 +258,7 @@ const Ending = {
     const t = this.t, k = this.kind, E = ENDINGS[k];
     if (k === 'home') { if (t < 3) endVortex(c, t, t / 3, ['#3a1e5a', '#7a3cc9', '#c08cff']); else if (t < 10.4) this.drawRoad(c, t); else this.drawHospital(c, t); }
     else if (k === 'stay') { if (t < 6.8) this.drawThrone(c, t); else if (t < 15) this.drawCity(c, t); else this.drawHill(c, t); }
+    else if (k === 'newyear') NewYear.drawEnding(c, t, this);
     else { if (t < 4) this.drawFall(c, t); else if (t < 12) this.drawCorridor(c, t, false); else if (t < 17.6) this.drawTag(c, t); else this.drawCorridor(c, t, true); }
     this.drawParts(c);
     if (FX.flash > 0) { c.globalAlpha = clamp(FX.flash, 0, 1); c.fillStyle = FX.flashColor; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
@@ -471,6 +482,7 @@ const Ending = {
     if (this.kind === 'secret' && t >= 12 && t < 17.6) {
       const a = clamp(Math.min(t - 12, 17.6 - t) * 3, 0, 1); u.globalAlpha = a; this.drawTagText(u, t); u.globalAlpha = 1;
     }
+    if (this.kind === 'newyear') NewYear.drawEndingUI(u, t); // отсчёт до полуночи
     for (const [a, b, text] of ENDING_CAPTIONS[this.kind]) {
       if (t < a || t > b) continue;
       u.globalAlpha = clamp(Math.min(t - a, b - t) * 3, 0, 1);
@@ -490,7 +502,7 @@ const Ending = {
     const br = f.backrooms, brText = !br || br.state === 'hidden' ? 'не найдено' : br.state === 'declined' ? 'шаг не сделан' : this.hasTag() ? 'пройдено' : 'потеряно';
     const people = ['Архимаг Ора', 'Алхимик Мира', 'Оружейник Гром', 'Бронник Тарн', 'Капитан Вейл', 'Охотник Тим', 'Стражник Борн', 'Могильщик Ефим', 'Торговец Вечности'].map(x => [x, 5, '#e8e4f0']);
     const L = [
-      [this.kind === 'secret' ? 'ТАЙНАЯ КОНЦОВКА' : 'КОНЦОВКА', 5, '#8a7f9a'], [E.name.toUpperCase(), 10, E.color], ['', 2], [`Открыто концовок: ${n} из 3`, 5, '#c9c4d6'], ['', 14],
+      [this.kind === 'secret' ? 'ТАЙНАЯ КОНЦОВКА' : this.kind === 'newyear' ? 'НОВОГОДНЯЯ КОНЦОВКА' : 'КОНЦОВКА', 5, '#8a7f9a'], [E.name.toUpperCase(), 10, E.color], ['', 2], [`Открыто концовок: ${n} из ${ENDING_IDS.length}`, 5, '#c9c4d6'], ['', 14],
       ['УГАСАЮЩИЙ ФОНАРЬ', 9, '#fff4b0'], ['пиксельная RPG о свете и тьме', 5, '#c9c4d6'], ['', 14],
       ['ЛЕТОПИСЬ ПУТИ', 6, '#c08cff'], ['', 2],
       [`Уровень {героя|героини}: ${p.level}`, 5, '#e8e4f0'], [`Побеждено врагов: ${g.kills}`, 5, '#e8e4f0'], [`Время в пути: ${mins}:${String(secs).padStart(2, '0')}`, 5, '#e8e4f0'], ...(this.newRecord ? [['Новый рекорд прохождения!', 5, '#ffd84f']] : []),
@@ -499,7 +511,7 @@ const Ending = {
       ['ЖИТЕЛИ АРКХОЛЬМА', 6, '#c08cff'], ['', 2], ...people, ['', 16],
       ['Спасибо за игру!', 7, '#fff4b0'],
     ];
-    if (n < 3) L.push(['', 6], [n === 2 && !this.unlocked().secret ? 'Последняя концовка спрятана очень глубоко...' : 'У этой истории есть и другие концовки...', 5, '#8a7f9a']);
+    if (n < ENDING_IDS.length) L.push(['', 6], [n === ENDING_IDS.length - 1 && !this.unlocked().secret ? 'Последняя концовка спрятана очень глубоко...' : n === ENDING_IDS.length - 1 && !this.unlocked().newyear ? 'Последняя концовка ждёт под ёлкой — с 20 декабря по 14 января...' : 'У этой истории есть и другие концовки...', 5, '#8a7f9a']);
     return L;
   },
   creditsHeight() { return this.lines.reduce((s, [, size]) => s + size + 6, 0); },
@@ -510,7 +522,7 @@ const Ending = {
       const x = (i * 73) % W, y = ((i * 37) % H + H - (t * (4 + (i % 3) * 3)) % H) % H;
       c.fillStyle = i % 5 === 0 ? '#c9c4d6' : i % 2 ? '#3a3050' : '#5a5375'; c.fillRect(x, Math.round(y), 1, 1);
     }
-    const tint = { home: 'rgba(156,209,255,0.018)', stay: 'rgba(255,216,79,0.022)', secret: 'rgba(214,196,106,0.022)' }[this.kind];
+    const tint = { home: 'rgba(156,209,255,0.018)', stay: 'rgba(255,216,79,0.022)', secret: 'rgba(214,196,106,0.022)', newyear: 'rgba(255,140,90,0.024)' }[this.kind];
     c.fillStyle = tint; for (const r of [150, 120, 90]) pixelCircle(c, 160, 210, r);
   },
   drawCredits(u) {
@@ -529,11 +541,12 @@ const Ending = {
       drawText(u, ENDINGS[this.kind].name, W / 2, H / 2 + 2, 6, ENDINGS[this.kind].color, 'center');
       u.globalAlpha = 1;
     }
-    if (this.creditsT > 1 && Math.sin(Game.time * 4) > -0.3) drawText(u, this.kind === 'stay' ? '[E] Продолжить путь Хранител{я|ьницы}' : '[E] В главное меню', W / 2, H - 12, 5, '#c9c4d6', 'center');
+    if (this.creditsT > 1 && Math.sin(Game.time * 4) > -0.3) drawText(u, this.kind === 'stay' ? '[E] Продолжить путь Хранител{я|ьницы}' : this.kind === 'newyear' ? '[E] Продолжить праздник' : '[E] В главное меню', W / 2, H - 12, 5, '#c9c4d6', 'center');
   },
   finish() {
     const g = Game, kind = this.kind, E = ENDINGS[kind], p = g.player;
     this.phase = 'done';
+    if (kind === 'newyear') return NewYear.afterEnding(); // праздник продолжается в городе
     if (kind === 'stay') { // путь продолжается: трещины больше нет, в лавках вещи Хранителя
       g.flags.keeper = true; g.homeRift = null;
       const f = objPx({ x: 15.5, y: 24 }); g.rest = { map: 'over', x: f.x, y: f.y + 16 };
@@ -546,6 +559,6 @@ const Ending = {
       return;
     }
     g.state = 'title'; UI.menuCur = 0; FX.reset();
-    UI.titleMsg = `Концовка «${E.name}» открыта · ${this.count()}/3`; UI.titleMsgT = 4.5; UI.titleMsgColor = E.color;
+    UI.titleMsg = `Концовка «${E.name}» открыта · ${this.count()}/${ENDING_IDS.length}`; UI.titleMsgT = 4.5; UI.titleMsgColor = E.color;
   },
 };

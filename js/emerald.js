@@ -3,8 +3,8 @@
 // Изумрудная Капля — ключ к Миру Слизней (js/slimeworld.js).
 // Капля разбита на 6 осколков. Они лежат в шести местах: на поверхности, в пещере, в Шпиле Затмения,
 // на кладбище, в Сердце Часов и в Вечной Зиме. Клетки случайные, свои в каждой игре (flags.emerald.spots).
-// Могильщик Ефим на кладбище сплавляет осколки в Каплю, а Капля, вставленная в Часы Безвременья,
-// открывает зелёный разлом в Шепчущем лесу.
+// Когда собраны все шесть, Хранитель гробниц сам находит героя и сплавляет их в Каплю. Капля, вставленная в
+// Часы Безвременья, открывает путь в Мир Слизней (дальше — js/slimestory.js).
 // ============================================================
 const EMERALD_PARTS = [
   { map: 'over', name: 'на поверхности', from: [16, 26] },
@@ -19,7 +19,7 @@ const EMERALD_COLORS = ['#8fd14f', '#e8e4f0', '#3c8a3f', '#ffffff'];
 
 Object.assign(QUESTS, { q_emerald: { title: 'Изумрудная Капля', desc: 'Собери осколки Капли', type: 'flag', target: 'emerald', count: 1, xp: 160, gold: 0 } });
 Object.assign(FIXED_ITEMS, { emerald_drop: () => ({ slot: 'relic', relic: 'emerald', name: 'Изумрудная Капля', rarity: 'legendary', ilvl: 1, icon: 'em_drop', mods: [], value: 0 }) });
-Object.assign(ITEM_DESC, { emerald_drop: 'Шесть осколков, сплавленных в огне ритуальных свечей. Вставь Каплю в Часы Безвременья, и откроется путь к слизням.' });
+Object.assign(ITEM_DESC, { emerald_drop: 'Шесть осколков, сплавленных Хранителем гробниц. Вставь Каплю в Часы Безвременья (вкладка «Капля»), и откроется путь к слизням.' });
 
 // случайная клетка, куда можно дойти от входа: ворота, печать и склеп когда-нибудь откроются
 function emeraldSpot(m, from, avoid) {
@@ -62,6 +62,7 @@ const Emerald = {
     this.list = [];
     const g = Game, e = g.flags.emerald;
     if (!e || e.crafted || e.got[mapId] || !EMERALD_PARTS.some(P => P.map === mapId)) return;
+    if (g.flags.clockPath && g.flags.clockPath !== 'slime') return; // выбран другой путь — осколки не нужны
     if (mapId === 'clock' && !e.spots.clock) e.spots.clock = this.clockSpot(g.map);
     const s = e.spots[mapId]; if (!s) return;
     this.list.push({ map: mapId, x: s.x * TILE + 8, y: s.y * TILE + 11, t: Math.random() * 6 });
@@ -97,10 +98,10 @@ const Emerald = {
     FX.text(p.x, p.y - 30, n + '/' + EMERALD_TOTAL, '#8fd14f', true);
     g.toast(`Осколок Изумрудной Капли ${n}/${EMERALD_TOTAL}`, '#8fd14f');
     this.start();
-    if (n === EMERALD_TOTAL) {
+    if (n === EMERALD_TOTAL) { // теперь Хранитель гробниц сам найдёт героя (js/slimestory.js)
+      e.keeper = 'waiting'; e.wait = 4;
       g.showBanner('Все осколки Капли');
-      g.toast('Отнеси осколки могильщику Ефиму на кладбище', '#fff4b0');
-      g.hint('emerald6', 'Все шесть осколков! Могильщик Ефим на кладбище умеет сплавлять такие вещи в огне ритуальных свечей.', () => true);
+      g.toast('Осколки звенят всё громче... Кто-то идёт на их звон', '#fff4b0');
     }
     g.saveGame();
   },
@@ -114,54 +115,29 @@ const Emerald = {
   },
   questText() {
     const g = Game, e = g.flags.emerald || {}, n = this.count();
-    if (e.crafted) return g.player.inventory.some(i => i.relic === 'clock') ? 'Вставь Каплю в Часы [I]' : 'Капле нужны Часы Безвременья';
-    if (n >= EMERALD_TOTAL) return 'Отнеси осколки Ефиму на кладбище';
+    if (g.flags.clockPath && g.flags.clockPath !== 'slime') return 'Путь к слизням закрыт';
+    if (e.crafted) return g.player.inventory.some(i => i.relic === 'clock') ? 'Часы [I] → вкладка «Капля»' : 'Капле нужны Часы Безвременья';
+    if (n >= EMERALD_TOTAL) return 'Хранитель гробниц ищет тебя';
     return `Найди осколки Капли ${n}/${EMERALD_TOTAL}`;
   },
-  // могильщик Ефим сплавляет осколки (js/game.js, разговор с digger); true — разговор взят на себя
+  // могильщик Ефим: сам осколки не сплавляет, но подсказывает про Хранителя гробниц (js/game.js, разговор с digger)
   digger(g) {
     const e = g.flags.emerald; if (!e || e.crafted) return false;
     const n = this.count();
-    if (n >= EMERALD_TOTAL) {
-      g.say('digger', [
-        'Постой-ка... Что это у тебя так светится? Осколки Изумрудной Капли! Все шесть.',
-        'Дед рассказывал: Каплю разбили, чтобы запереть разлом слизней. Сплавить её можно только в огне ритуальных свечей.',
-        'Давай сюда. Подержу над свечой... Тише, тише, сейчас схватится.',
-        'Готово. Тёплая, как живая. Говорят, её вставляли в часы, что тикают вне времени.',
-      ], () => this.craft());
-      return true;
-    }
-    if (n > 0 && g.quests.q_grave.state === 'done') {
-      g.say('digger', [`Осколки Изумрудной Капли? У тебя ${n} из ${EMERALD_TOTAL}.`, 'Принеси все шесть, и я сплавлю их в огне свечей.']);
-      return true;
-    }
+    if (n >= EMERALD_TOTAL) { g.say('digger', ['Слышишь, как звенят твои осколки? В склепе проснулся Хранитель гробниц.', 'Не ищи его — он сам тебя найдёт. Он всегда находит тех, кто собрал все шесть.']); return true; }
+    if (n > 0 && g.quests.q_grave.state === 'done') { g.say('digger', [`Осколки Изумрудной Капли? У тебя ${n} из ${EMERALD_TOTAL}.`, 'Не моё это ремесло. Говорят, их чует Хранитель гробниц — он придёт, когда соберёшь все шесть.']); return true; }
     return false;
   },
-  craft() {
-    const g = Game, p = g.player, e = g.flags.emerald, n = g.npcs.find(x => x.id === 'digger') || p;
-    e.crafted = true;
-    const it = fixedItem('emerald_drop');
-    if (p.inventory.length < BAG_SIZE) p.inventory.push(it); else dropPickup('item', p.x, p.y, { item: it });
-    Sfx.play('anvil'); Sfx.play('level'); Music.duck(-8, 0.8); FX.addTrauma(0.3); FX.screenFlash(0.35, '#8fd14f');
-    FX.burst(n.x, n.y - 14, 34, EMERALD_COLORS, 90, 1, -24); Effects.rays(p.x, p.y);
-    g.toast('Получено: Изумрудная Капля', RAR.legendary.color);
-    g.hintT = 0; g.hint('emeralddrop', 'Изумрудная Капля в сумке. Открой сумку [I], выбери Каплю и вставь её в Часы Безвременья [E].');
-    g.saveGame();
-  },
-  // Капля + Часы Безвременья = разлом в Мир Слизней (кнопка [E] у Капли в сумке)
+  // кнопка [E] у Капли в сумке: открыть Часы на вкладке «Капля» (там мини-игра, js/slimestory.js)
   combine(item) {
     const g = Game, p = g.player;
     if (!p.inventory.some(i => i.relic === 'clock')) return p.deny('Капле нужны Часы Безвременья из Сердца Часов');
+    if (g.flags.clockBroken) return p.deny('Часы сломаны');
     if (isSecretMap(g.map.id)) return p.deny('Здесь время спит: Часы не отзываются');
-    p.inventory = p.inventory.filter(i => i.uid !== item.uid);
-    Object.assign(g.flags.emerald, { crafted: true, set: true });
-    g.state = 'play';
-    Sfx.play('clockset'); Sfx.play('shield'); Music.duck(-10, 1.2); FX.addTrauma(0.4); FX.screenFlash(0.6, '#8fd14f');
-    FX.burst(p.x, p.y - 12, 40, EMERALD_COLORS, 100, 1.1, -30); Effects.rays(p.x, p.y);
-    g.toast('Капля встала в Часы: стрелки позеленели и пошли назад', '#8fd14f');
-    SlimeWorld.unlock();
-    g.completeQuest('q_emerald');
-    g.saveGame();
+    const path = g.flags.clockPath;
+    if (path && path !== 'slime') return p.deny('Путь к слизням закрыт: ты выбрал другой путь');
+    ClockUI.open('inventory');
+    if (!path) { ClockUI.tab = 0; ClockUI.pathSel = 1; } else ClockUI.tab = ClockUI.tabIndex('КАПЛЯ'); // сначала выбрать путь «Мир Слизней»
   },
   // ---------- рисование ----------
   lights(L, t) { for (const s of this.list) L.push({ x: s.x, y: s.y - 7, r: 20 + Math.sin(t * 3 + s.t) * 2, tint: 'rgba(143,209,79,0.14)' }); },

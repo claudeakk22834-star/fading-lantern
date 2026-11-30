@@ -135,6 +135,7 @@ const UI = {
       if (id === 'q_start') prog = g.startStepText();
       if (id === 'q_slimeking') prog = SlimeWorld.questText();
       if (id === 'q_emerald') prog = Emerald.questText();
+      if (def.text) prog = def.text(); // задания с живой строкой прогресса (новые земли Мира Слизней)
       if (id === 'q_grave') prog = g.flags.cryptOpen ? 'Упокой Некроманта в склепе' : `Зажги ритуальные свечи ${ritualLit()}/4`;
       if (def.type === 'collect') prog += ` ${Math.min((def.mat ? p.mats[def.target] : p.qitems[def.target]) || 0, def.count)}/${def.count}`;
       drawText(ctx, prog, qx, qy + 7, 4, '#c9c4d6', 'right');
@@ -482,6 +483,14 @@ const UI = {
       const sx = ((i * 89 + t * (8 + (i % 5) * 3)) % (W + 20)) - 10 + Math.sin(t + i) * 4, sy = ((i * 53 + t * (14 + (i % 4) * 5)) % (H + 10)) - 5;
       R(sx, sy, i % 7 === 0 ? 2 : 1, 1, i % 3 ? '#e8f2fa' : '#ffffff');
     }
+    if (isNewYear()) { // в праздник над меню висит гирлянда
+      const cols = ['#ff5a5a', '#ffd84f', '#8fd14f', '#6fa8ff', '#c08cff'];
+      for (const [x0, x1, sag] of [[0, 112, 7], [112, 216, 6], [216, W, 7]]) for (let x = x0; x <= x1; x += 2) {
+        const k = (x - x0) / (x1 - x0), y = 2 + Math.round(Math.sin(k * Math.PI) * sag);
+        R(x, y, 2, 1, '#1e4a3e');
+        if ((x - x0) % 8 === 4) { const i = x / 8 | 0, on = Math.sin(t * 4 + i * 0.9) > -0.3; if (on) { ctx.globalAlpha = 0.3; R(x - 1, y, 4, 4, cols[i % 5]); ctx.globalAlpha = 1; } R(x, y + 1, 2, 2, on ? cols[i % 5] : '#3a3346'); }
+      }
+    }
     FX.drawParticles(ctx, 0, 0);
     const vg = ctx.createRadialGradient(W * 0.55, H * 0.55, H * 0.42, W * 0.55, H * 0.55, W * 0.72); // виньетка по краям
     vg.addColorStop(0, 'rgba(4,2,10,0)'); vg.addColorStop(1, 'rgba(4,2,10,0.5)');
@@ -547,7 +556,7 @@ const UI = {
     this.titleText(ctx, 'ФОНАРЬ', px, 31, 13, g2);
     drawText(ctx, 'пиксельная RPG о свете и тьме', px, 50, 4, '#c9c4d6');
     // плашка обновления
-    const up = 'ОБНОВЛЕНИЕ ' + GAME_VERSION.split('-')[0], uw = Math.round(textWidth(ctx, up, 4) + 12);
+    const up = 'НОВОГОДНЕЕ ОБНОВЛЕНИЕ ' + GAME_VERSION.split('-')[0], uw = Math.round(textWidth(ctx, up, 4) + 12);
     ctx.fillStyle = '#0d0b14'; ctx.fillRect(px - 1, 57, uw + 2, 10);
     ctx.fillStyle = '#7a3cc9'; ctx.fillRect(px, 58, uw, 8); ctx.fillStyle = 'rgba(26,14,40,0.95)'; ctx.fillRect(px + 1, 59, uw - 2, 6);
     ctx.fillStyle = Math.sin(t * 5) > 0 ? '#fff4b0' : '#c08cff'; ctx.fillRect(px + 3, 61, 2, 2);
@@ -566,7 +575,7 @@ const UI = {
     const ends = Ending.unlocked(), n = Ending.count(); // открытые концовки: значки и счётчик
     if (n > 0) {
       ENDING_IDS.forEach((id, i) => { const x = 6 + i * 8, on = ends[id]; ctx.fillStyle = PAL['0']; ctx.fillRect(x - 1, H - 10, 6, 6); ctx.fillStyle = on ? ENDINGS[id].color : '#2a2238'; ctx.fillRect(x, H - 9, 4, 4); });
-      drawText(ctx, `Концовки: ${n}/3`, 32, H - 8, 4, '#8a7f9a');
+      drawText(ctx, `Концовки: ${n}/${ENDING_IDS.length}`, 40, H - 8, 4, '#8a7f9a');
     }
   },
   drawConfirmNew(ctx) {

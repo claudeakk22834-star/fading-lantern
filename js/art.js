@@ -14,6 +14,7 @@ const ITEM_ICON_NAMES = [
   'sw_jelly', 'sw_goo', 'ar_jelly', 'ar_bubble', 'ar_slimeking', 'am_goo', 'am_bubble', 'am_jelly', 'am_slimecrown', 'ln_jar', // Мир Слизней
   'pt_jelly', 'pt_bubble', 'pt_sticky', 'pt_slimeoil',
   'em_shard', 'em_drop', // осколок и Изумрудная Капля — ключ к Миру Слизней
+  'ny_hat', 'ny_sweater', 'ny_staff', 'ny_mandarin', 'ny_gift', 'ny_star', // Новый год
 ];
 const HELD_VARIANTS = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'candle'];
 const HD = { i16: {}, i10: {}, held: {}, tint: {} };

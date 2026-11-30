@@ -248,6 +248,25 @@ const TRACKS = {
       { gen: 'drums', layer: 'hi', vol: 0.8, k: 'x...x...x...x...', s: '....x.......x...' },
     ],
   },
+  newyear: { // Новый год в Аркхольме: бубенцы, колокольчики и весёлая мелодия, соль мажор
+    gain: 1.1, bpm: 118, echo: 0.28, form: ['A', 'A2', 'B', 'A2'],
+    sections: { A: ['G', 'Em', 'C', 'D'], A2: ['G', 'Em', 'Am', 'D'], B: ['C', 'G', 'Am', 'D'] },
+    layers: [
+      { gen: 'pad', wave: 'triangle', oct: 3, vol: 0.03, chorus: 6, cut: 1800 },
+      { gen: 'bass', wave: 'triangle', oct: 2, vol: 0.11, pat: 'x...o...x...o...', len: 2 },
+      { gen: 'arp', wave: 'sine', oct: 6, vol: 0.02, cut: 7000, pat: { A: '0.1.2.3.2.1.0.1.', B: '3.2.1.0.1.2.3.2.' } },
+      {
+        gen: 'melody', wave: 'triangle', vol: 0.075, res: 2, vib: 8, chorus: 3, cut: 4500, notes: {
+          A: 'D5 - G5 - B5 - G5 - | B5 - A5 - G5 - E5 - | E5 - G5 - C6 - B5 A5 | A5 - - - F#5 - D5 -',
+          A2: 'D5 - G5 - B5 - D6 - | E6 - D6 - B5 - G5 - | A5 - C6 - E6 - D6 C6 | B5 - - - A5 - - -',
+          B: 'E5 - G5 - C6 - - - | D6 - B5 - G5 - - - | C6 - B5 - A5 - E5 - | F#5 - A5 - D6 - - -',
+        },
+      },
+      { gen: 'melody', wave: 'sine', vol: 0.025, res: 2, only: ['B'], notes: { B: '. . . . G6 - - - | . . . . D6 - - - | . . . . E6 - - - | . . . . F#6 - - -' } },
+      { gen: 'drums', vol: 0.55, k: 'x.......x.......', s: '....x.......x...', h: 'x.xxx.xxx.xxx.xx' },
+      { gen: 'drums', layer: 'hi', vol: 0.7, k: 'x...x...x...x...', s: '....x..x....x...' },
+    ],
+  },
   backrooms: { // гул ламп дневного света и редкие ноты; при погоне — стук сердца
     gain: 1.2, bpm: 60, echo: 0.5, form: ['A', 'A2'],
     sections: { A: ['Cm', 'Cm', 'Db', 'Cm'], A2: ['Cm', 'Ab', 'Db', 'G'] },

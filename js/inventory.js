@@ -42,6 +42,14 @@ function drawItemInfo(ctx, item, x, y, w, compareTo, priceLabel, maxY = 999) {
     drawText(ctx, clock ? '[E] Вставить в часы' : 'Нужны Часы Безвременья', x, yy + 1, 4, clock ? '#fff4b0' : '#ff8c5a');
     return;
   }
+  if (item.relic === 'clock' && Game.flags.clockBroken) { // сломанные часы: память о Мире Слизней
+    let yy = y;
+    for (const l of wrapText(ctx, item.name, w, 6)) { drawText(ctx, l, x, yy, 6, '#8a7f9a'); yy += 8; }
+    drawText(ctx, 'Реликвия · сломаны', x, yy + 1, 4, '#8a7f9a'); yy += 9;
+    for (const l of wrapText(ctx, 'Треснули, когда вернули тебя домой из Мира Слизней. Стрелки замерли: дату не перевести, время не повернуть.', w, 4)) { drawText(ctx, l, x, yy, 4, '#c9c4d6'); yy += 6; }
+    drawText(ctx, 'В корпусе тускло светится Изумрудная Капля', x, yy + 1, 4, '#3c8a3f');
+    return;
+  }
   if (item.relic) { // Часы Безвременья: без характеристик, зато с датой мира
     let yy = y;
     for (const l of wrapText(ctx, item.name, w, 6)) { drawText(ctx, l, x, yy, 6, RAR[item.rarity].color); yy += 8; }
@@ -181,7 +189,7 @@ const Inventory = {
     else drawText(ctx, sel.where === 'equip' ? 'Слот пуст: надень вещь из сумки' : 'Пустая ячейка', 232, 127, 5, '#5a5a6a', 'center');
     // кнопки
     const k = lbl => (T ? lbl.replace(/^\[.\] /, '') : lbl);
-    uiButton(ctx, 'invact', 156, 163, 44, 10, k(sel.where === 'bag' ? (it && it.relic === 'emerald' ? '[E] В часы' : it && it.relic ? '[E] Завести' : it && it.slot === 'consumable' ? '[E] Выпить' : '[E] Надеть') : '[E] Снять'), '#ffd84f', !!it, 4);
+    uiButton(ctx, 'invact', 156, 163, 44, 10, k(sel.where === 'bag' ? (it && it.relic === 'emerald' ? '[E] В часы' : it && it.relic ? '[E] Завести' : it && it.slot === 'consumable' ? '[E] ' + ((SL_DRINK[it.use] || {}).label || 'Выпить') : '[E] Надеть') : '[E] Снять'), '#ffd84f', !!it, 4);
     uiButton(ctx, 'invdrop', 203, 163, 56, 10, k('[X] Выбросить'), '#ff8c5a', sel.where === 'bag' && !!it && !it.relic, 4);
     uiButton(ctx, 'invclose', 262, 163, 46, 10, k('[I] Закрыть'), '#8a7f9a', true, 4);
   },
@@ -206,9 +214,9 @@ function clockGood() {
   const f = Game.flags, lv = f.clockLevel || 0, has = Game.player.inventory.some(i => i.relic === 'clock');
   if (lv >= 2) return { kind: 'clockup', maxed: true, icon: 'clock', name: 'Пружина часов: макс.', desc: 'Пружина Часов Безвременья подтянута до предела: ' + TimeShift.CAP + ' возвратов за игру.', price: 0 };
   const c = [{ price: 180, mats: { light: 2 } }, { price: 320, mats: { dark: 2 } }][lv];
-  const why = !has ? 'Нужны Часы Безвременья' : f.rewindsLocked ? 'Возвраты уже исчерпаны' : '';
+  const why = !has ? 'Нужны Часы Безвременья' : f.clockBroken ? 'Часы сломаны' : ''; // и после последнего возврата пружина нужна — для пути к Часовой башне
   return { kind: 'clockup', icon: 'clock', name: `Пружина часов: ур. ${lv + 1}`, price: c.price, mats: c.mats, why,
-    desc: `Орвин подтянет пружину Часов Безвременья: ещё один возврат во времени за эту игру (станет ${TimeShift.BASE + lv + 1} из ${TimeShift.CAP}). Купи, пока возвраты не кончились.` + (why ? ' ' + why + '.' : '') };
+    desc: `Орвин подтянет пружину Часов Безвременья: ещё один возврат во времени за эту игру (станет ${TimeShift.BASE + lv + 1} из ${TimeShift.CAP}). Две пружины открывают в часах путь к Часовой башне.` + (f.rewindsLocked ? ' Возвраты уже исчерпаны, но для башни пружина всё равно нужна.' : '') + (why ? ' ' + why + '.' : '') };
 }
 const Shop = {
   kind: 'village', tab: 0, cur: 0, lastHover: null,

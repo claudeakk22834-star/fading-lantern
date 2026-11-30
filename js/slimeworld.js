@@ -2,18 +2,19 @@
 // ============================================================
 // «Мир Слизней» — второй мир. Всё из слизи: желейная земля, студенистые деревья, Слизневое море с рыбами,
 // деревня Студенец с жителями-слизнями, звери-слизни, монстры, два мини-босса и Король Слизней.
-// Вход: зелёный разлом в Шепчущем лесу открывается, когда выполнено задание «Слизь у порога».
+// Вход: Изумрудная Капля в Часах Безвременья → катсцена «Сто лет», слизни строят портал (js/slimestory.js).
+// Портал пускает только сюда; домой — единственным возвратом Часов, после чего мир закрывается навсегда.
 // Враги — по уровню героя (мир можно открыть когда угодно). Свои вещи: слизневые мечи, доспехи, амулеты,
 // фонарь-банка и зелья, которые пьются прямо из сумки.
 // ============================================================
 Object.assign(T, {
   SL_GEL: 60, SL_GEL2: 61, SL_MOSS: 62, SL_PATH: 63, SL_SAND: 64, SL_SEA: 65, SL_SHALLOW: 66, SL_TREE: 67, SL_BUSH: 68,
   SL_ROCK: 69, SL_HUTWALL: 70, SL_HUTROOF: 71, SL_HUTDOOR: 72, SL_HUTWIN: 73, SL_WALL: 74, SL_MEMBRANE: 75, SL_PIER: 76, SL_PORTAL: 77, SL_FLOWER: 78,
-  SL_ROOFL: 79, SL_ROOFR: 80,
+  SL_ROOFL: 79, SL_ROOFR: 80, SL_ARCH: 81,
 });
 for (const id of [T.SL_SEA, T.SL_TREE, T.SL_BUSH, T.SL_ROCK, T.SL_HUTWALL, T.SL_HUTROOF, T.SL_ROOFL, T.SL_ROOFR, T.SL_HUTDOOR, T.SL_HUTWIN, T.SL_WALL, T.SL_MEMBRANE]) SOLID.add(id);
 for (const id of [T.SL_TREE, T.SL_HUTWALL, T.SL_HUTROOF, T.SL_HUTWIN, T.SL_HUTDOOR, T.SL_WALL]) OPAQUE.add(id);
-for (const id of [T.SL_TREE, T.SL_BUSH, T.SL_ROCK, T.SL_ROOFL, T.SL_ROOFR, T.SL_HUTROOF, T.SL_PORTAL]) OVERLAY.add(id); // под прозрачными краями видна земля
+for (const id of [T.SL_TREE, T.SL_BUSH, T.SL_ROCK, T.SL_ROOFL, T.SL_ROOFR, T.SL_HUTROOF, T.SL_PORTAL, T.SL_ARCH]) OVERLAY.add(id); // под прозрачными краями видна земля
 for (const [id, rate] of [[T.SL_SEA, 3], [T.SL_SHALLOW, 3], [T.SL_PORTAL, 8], [T.SL_MEMBRANE, 4]]) { ANIM.add(id); ANIM_RATE[id] = rate; }
 
 const SL_REG = ['sl_meadow', 'sl_forest', 'sl_village', 'sl_shore', 'sl_glade', 'sl_lagoon', 'sl_palace'];
@@ -130,6 +131,17 @@ function buildSlimeTiles() {
     px(x, '#ffffff', 7, 7, 2, 2);
     for (let b = 0; b < 3; b++) { const a = b * 2.1 + f * 0.9; px(x, '#e8ff8f', Math.round(7.5 + Math.cos(a) * 7.2), Math.round(7.5 + Math.sin(a) * 7.2)); } // капли на кромке
   }, 345 + f));
+  TILESET[T.SL_ARCH] = [tileCanvas(x => { // погасший портал слизней: каменное кольцо, внутри застывшая тёмная слизь
+    for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {
+      const d = Math.hypot(i + 0.5 - 8, j + 0.5 - 8);
+      if (d > 7.6) continue;
+      if (d > 6.6) px(x, '#10301a', i, j);
+      else if (d > 5) px(x, (i + j) % 3 ? '#4a5a4a' : '#6a7a62', i, j);
+      else px(x, d < 2 ? '#2a4a2e' : '#1e3a24', i, j);
+    }
+    px(x, '#8a9a7a', 5, 2, 2, 1); px(x, '#3c8a3f', 7, 7, 2, 2);
+  }, 349)];
+  buildLandTiles(); // лёд, пена, топи, джем (js/slimelands.js)
 }
 
 // ---------- слизни из кода: купол с контуром, три тона, блик, прозрачная середина, глаза и наряды ----------
@@ -258,6 +270,7 @@ const SL_FOLK = {
   sl_fisher: { name: 'Рыбак Буль', pal: 'blue', acc: ['straw'], r: 6.5 },
   sl_kid: { name: 'Слизнёнок Пип', pal: 'pink', acc: ['bow'], r: 5 },
   sl_guard: { name: 'Стражник Желток', pal: 'yellow', acc: ['helmet'], r: 7 },
+  sl_guide: { name: 'Проводник Бульк', pal: 'lime', acc: ['cap'], r: 6 },
 };
 function buildSlimeSprites() {
   for (const id in SL_FOLK) {
@@ -270,15 +283,13 @@ function buildSlimeSprites() {
 
 // ---------- карта ----------
 function genSlimeWorld() {
-  const m = newMap('slime', 72, 56, T.SL_GEL, T.SL_GEL), W_ = m.w, H_ = m.h;
+  const m = newMap('slime', 104, 80, T.SL_GEL, T.SL_GEL), W_ = m.w, H_ = m.h; // за внутренним морем — новые земли (js/slimelands.js)
   m.name = 'Мир Слизней';
   const at = (x, y) => tget(m, x, y), set = (x, y, id) => tset(m, x, y, id);
   const d2 = (x, y, o) => Math.hypot(x - o.x, y - o.y);
-  // море: восточный и южный берег, край неровный
-  for (let y = 0; y < H_; y++) for (let x = 0; x < W_; x++) {
-    const east = x > 59 + (vnoise(x / 6, y / 5, 501) - 0.5) * 6, south = y > 48 + (vnoise(x / 5, y / 6, 502) - 0.5) * 5;
-    if (east || south) set(x, y, T.SL_SEA);
-  }
+  // море: внутреннее, полосой вдоль восточного и южного берега; за ним — новые земли
+  for (let y = 0; y < H_; y++) for (let x = 0; x < W_; x++) if (SlimeLands.isSea(x, y)) set(x, y, T.SL_SEA);
+  SlimeLands.terrain(m);
   // лагуна мини-босса — песчаное кольцо, посередине пруд
   for (let y = 0; y < H_; y++) for (let x = 0; x < W_; x++) {
     const d = d2(x, y, SL.LAGOON);
@@ -298,6 +309,7 @@ function genSlimeWorld() {
   for (let x = 44; x < W_ - 2; x++) if (at(x, 31) === T.SL_SHALLOW || at(x, 31) === T.SL_SEA) { pierX = x; break; }
   if (pierX > 0) for (let x = pierX; x < Math.min(W_ - 2, pierX + 6); x++) { set(x, 31, T.SL_PIER); set(x, 32, T.SL_PIER); }
   m.pierEnd = { x: Math.min(W_ - 3, pierX + 5), y: 31 };
+  SlimeLands.bridges(m); // мосты через море к новым землям
   // тропы
   const segs = [[[5, 28], [13, 29]], [[22, 30], [22, 17]], [[22, 17], [33, 16]], [[33, 16], [33, 14]], [[31, 30], [44, 27]], [[44, 27], [50, 22]], [[50, 22], [50, 19]],
     [[44, 27], [48, 36]], [[48, 36], [50, 38]], [[31, 31], [pierX - 1, 31]], [[22, 39], [26, 46]]];
@@ -322,7 +334,8 @@ function genSlimeWorld() {
     else if (!fz && h < dens + 0.08) set(x, y, T.SL_FLOWER);
     else if (!fz && vnoise(x / 9, y / 9, 516) > 0.62) set(x, y, T.SL_GEL2);
   }
-  for (let i = 0; i < m.t.length; i++) if (OVERLAY.has(m.t[i])) { const x = i % W_, y = (i - x) / W_; m.b[i] = forest(x, y) ? T.SL_MOSS : T.SL_GEL; }
+  SlimeLands.flora(m); // лёд, пена, топи, лава, деревня и арены новых земель
+  for (let i = 0; i < m.t.length; i++) if (OVERLAY.has(m.t[i])) { const x = i % W_, y = (i - x) / W_; m.b[i] = SlimeLands.groundAt(x, y) || (forest(x, y) ? T.SL_MOSS : T.SL_GEL); }
   // хижины деревни Студенец: купол сверху, стена с окнами и дверью
   for (const [hx, hy] of SL.HUTS) { for (let k = 0; k < 3; k++) { tset(m, hx + k, hy, k === 0 ? T.SL_ROOFL : k === 2 ? T.SL_ROOFR : T.SL_HUTROOF, T.SL_GEL); set(hx + k, hy + 1, k === 1 ? T.SL_HUTDOOR : T.SL_HUTWIN); } m.lights.push({ x: (hx + 1) * 16 + 8, y: (hy + 2) * 16, r: 26, warm: true }); }
   // дворец Короля: кольцо стен, на южных воротах пузырь
@@ -335,9 +348,10 @@ function genSlimeWorld() {
   m.membrane = []; for (let i = 0; i < m.t.length; i++) if (m.t[i] === T.SL_MEMBRANE) m.membrane.push(i);
   for (const [dx, dy] of [[-4, -3], [4, -3], [-4, 3], [4, 3]]) m.lights.push({ x: (P.x + dx) * 16 + 8, y: (P.y + dy) * 16 + 8, r: 26, warm: true });
   // разлом домой
-  { const was = at(SL.PORTAL.x, SL.PORTAL.y); set(SL.PORTAL.x, SL.PORTAL.y, T.SL_PORTAL); m.b[SL.PORTAL.y * W_ + SL.PORTAL.x] = OVERLAY.has(was) || was === T.SL_PORTAL ? T.SL_GEL : was; }
-  m.lights.push({ x: SL.PORTAL.x * 16 + 8, y: SL.PORTAL.y * 16 + 8, r: 40 });
-  const clear = (cx, cy, r) => { for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { const id = at(x, y); if ((id === T.SL_TREE || id === T.SL_BUSH || id === T.SL_ROCK) && Math.hypot(x - cx, y - cy) <= r + 0.5) set(x, y, forest(x, y) ? T.SL_MOSS : T.SL_GEL); } };
+  { const was = at(SL.PORTAL.x, SL.PORTAL.y); set(SL.PORTAL.x, SL.PORTAL.y, T.SL_ARCH); m.b[SL.PORTAL.y * W_ + SL.PORTAL.x] = OVERLAY.has(was) || was === T.SL_ARCH ? T.SL_GEL : was; } // портал слизней погас: пускает только сюда
+  m.lights.push({ x: SL.PORTAL.x * 16 + 8, y: SL.PORTAL.y * 16 + 8, r: 24 });
+  const BLOCKERS = new Set([T.SL_TREE, T.SL_BUSH, T.SL_ROCK, T.SL_ICETREE, T.SL_REED, T.SL_MUD, T.SL_LAVA, T.SL_GEYSER]);
+  const clear = (cx, cy, r) => { for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { const id = at(x, y); if (BLOCKERS.has(id) && Math.hypot(x - cx, y - cy) <= r + 0.5) set(x, y, SlimeLands.groundAt(x, y) || (forest(x, y) ? T.SL_MOSS : T.SL_GEL)); } };
   m.objs.push(
     { kind: 'fire', id: 'fire_slime', x: SL.FIRE.x, y: SL.FIRE.y },
     { kind: 'fire', id: 'fire_slime2', x: 46, y: 22 },
@@ -352,21 +366,39 @@ function genSlimeWorld() {
     { kind: 'chest', id: 'chest_sl2', x: 39, y: 13 },
     { kind: 'chest', id: 'chest_sl3', x: 30, y: 45 },
     { kind: 'chest', id: 'chest_sl4', x: 50, y: 4 },
+    ...SlimeLands.objects(),
   );
   for (const o of m.objs) clear(Math.round(o.x), Math.round(o.y), 1);
   clear(SL.PORTAL.x + 1, SL.PORTAL.y, 2);
   m.reach = floodReach(m, SL.PORTAL.x + 1, SL.PORTAL.y);
+  // сундук или житель за стеной деревьев: прорубаем тропинку к ближайшему месту, куда можно дойти
+  let carved = false;
+  for (const o of m.objs) {
+    const s0 = Math.floor(o.y) * W_ + Math.floor(o.x); if (m.reach[s0]) continue;
+    const prev = new Int32Array(W_ * H_).fill(-1), q = [s0]; prev[s0] = s0; let hit = -1;
+    for (let h = 0; h < q.length && hit < 0; h++) {
+      const i = q[h], x = i % W_, y = (i - x) / W_;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, j = ny * W_ + nx;
+        if (nx < 1 || ny < 1 || nx >= W_ - 1 || ny >= H_ - 1 || prev[j] >= 0 || (SOLID.has(m.t[j]) && !BLOCKERS.has(m.t[j]))) continue;
+        prev[j] = i; if (m.reach[j]) { hit = j; break; } q.push(j);
+      }
+    }
+    for (let i = hit; i >= 0; i = prev[i]) { if (BLOCKERS.has(m.t[i])) { const x = i % W_, y = (i - x) / W_; set(x, y, SlimeLands.groundAt(x, y) || (forest(x, y) ? T.SL_MOSS : T.SL_GEL)); carved = true; } if (prev[i] === i) break; }
+  }
+  if (carved) m.reach = floodReach(m, SL.PORTAL.x + 1, SL.PORTAL.y);
   // области: луга, лес, деревня, берег, поляна, лагуна, дворец
   m.reg = new Uint8Array(W_ * H_);
   for (let y = 0; y < H_; y++) for (let x = 0; x < W_; x++) {
-    let r = 0;
+    let r = SlimeLands.region(x, y); // новые земли и их арены
+    if (r) { m.reg[y * W_ + x] = r; continue; }
     if (d2(x, y, P) < P.r - 1.2) r = 6; else if (d2(x, y, SL.LAGOON) < SL.LAGOON.r + 0.5) r = 5; else if (d2(x, y, SL.GLADE) < SL.GLADE.r + 0.5) r = 4;
     else if (inVillage(x, y)) r = 2; else if (seaNear(x, y, 3)) r = 3; else if (forest(x, y)) r = 1;
     m.reg[y * W_ + x] = r;
   }
   // обитатели: уровень 0 — по уровню героя
   const rng = mulberry32(5150);
-  const ok = (x, y) => !inVillage(x, y) && d2(x, y, SL.PORTAL) > 7 && d2(x, y, P) > P.r + 2 && d2(x, y, SL.GLADE) > SL.GLADE.r + 2 && d2(x, y, SL.LAGOON) > SL.LAGOON.r + 2;
+  const ok = (x, y) => x < 70 && y < 54 && !inVillage(x, y) && d2(x, y, SL.PORTAL) > 7 && d2(x, y, P) > P.r + 2 && d2(x, y, SL.GLADE) > SL.GLADE.r + 2 && d2(x, y, SL.LAGOON) > SL.LAGOON.r + 2;
   const nearSea = (x, y) => seaNear(x, y, 3);
   const put = (type, n, filter, spacing) => { for (const p of pickTiles(m, rng, (x, y) => ok(x, y) && filter(x, y), n, spacing)) m.spawns.push({ type, level: 0, x: p.x, y: p.y }); };
   put('slgreen', 10, (x, y) => !forest(x, y) && !nearSea(x, y), 4);
@@ -375,11 +407,12 @@ function genSlimeWorld() {
   put('slspike', 4, (x, y) => !nearSea(x, y), 7);
   put('slacid', 4, (x, y) => forest(x, y) || y > 34, 6);
   put('sljelly', 6, nearSea, 5);
+  SlimeLands.spawns(m, rng); // ледышки, пенники, тинники, джемовики
   // звери-слизни: зайцы на лугах, улитки в лесу, крабы на песке
   m.critters = [];
   const crit = (type, n, filter) => { for (const p of pickTiles(m, rng, (x, y, t) => filter(x, y, t), n, 5)) m.critters.push({ type, x: p.x * 16 + 8, y: p.y * 16 + 12 }); };
-  crit('bunny', 9, (x, y) => !forest(x, y) && !nearSea(x, y) && !inVillage(x, y));
-  crit('snail', 6, (x, y) => forest(x, y));
+  crit('bunny', 9, (x, y) => x < 70 && y < 54 && !forest(x, y) && !nearSea(x, y) && !inVillage(x, y));
+  crit('snail', 6, (x, y) => x < 70 && y < 54 && forest(x, y));
   crit('crab', 7, (x, y, t) => t === T.SL_SAND && d2(x, y, SL.LAGOON) > SL.LAGOON.r);
   return m;
 }
@@ -782,10 +815,18 @@ const SlimeWorld = {
     if (was !== T.SL_PORTAL) tset(m, s.x, s.y, T.SL_PORTAL, OVERLAY.has(was) ? m.b[i] : was); // под разломом — та земля, что была
     if (!m.lights.some(l => l.slime)) m.lights.push({ x: s.x * TILE + 8, y: s.y * TILE + 8, r: 40, slime: true });
   },
-  enter() {
-    const g = Game; g.flags.slimeVisited = true; Sfx.play('shield'); FX.screenFlash(0.6, '#8fd14f');
-    g.enterMap('slime', (SL.PORTAL.x + 2) * TILE + 8, SL.PORTAL.y * TILE + 12); g.saveGame();
-    g.hint('slimein', 'Здесь всё из слизи: земля, деревья, море, даже жители. Деревня Студенец — к востоку. Огонь бьёт слизней сильнее.');
+  enter() { this.arrive(); }, // старые сохранения с разломом в лесу
+  restPoint() { return { map: 'slime', x: (SL.PORTAL.x + 2) * TILE + 8, y: SL.PORTAL.y * TILE + 12 }; },
+  // прибытие через портал слизней (после катсцены «Сто лет»): начинается экскурсия
+  arrive() {
+    const g = Game, f = g.flags;
+    Object.assign(f, { slimeVisited: true, slimeArrived: true });
+    Sfx.play('shield'); FX.screenFlash(0.6, '#8fd14f');
+    g.enterMap('slime', (SL.PORTAL.x + 2) * TILE + 8, SL.PORTAL.y * TILE + 12); g.state = 'play'; g.fade = 1;
+    g.rest = this.restPoint(); // смерть возвращает к порталу слизней, а не домой
+    Tour.begin();
+    g.saveGame();
+    g.hint('slimein', 'Здесь всё из слизи: земля, деревья, море, даже жители. Огонь бьёт слизней сильнее.');
   },
   exit() {
     const g = Game; if (!g.flags.slimePortal) this.unlock(true); // попали сюда без разлома (режим разработчика) — откроем его
@@ -797,6 +838,7 @@ const SlimeWorld = {
     this.critters = (m.critters || []).map(c => ({ ...c, hx: c.x, hy: c.y, vx: 0, vy: 0, t: rand(0, 2), anim: rand(0, 6), dir: 'down' }));
     this.fish = []; this.trail = []; SlPuddles.list = [];
     if (g.flags.slgiantDead && g.flags.sljellyDead) this.openGate(m, false);
+    Tour.restore(); // проводник Бульк на своей остановке
   },
   spawnBosses(g, m) {
     const L = Math.max(4, g.player.level), f = g.flags;
@@ -855,6 +897,12 @@ const SlimeWorld = {
         if (!f.slFisherGift) return g.say('sl_fisher', ['Тише... рыба клюёт. Видишь, как прыгают слизнерыбки над волнами?', 'Слизневое море тёплое, но купаться не советую: засосёт. Держи желе — на удачу.'], () => { f.slFisherGift = true; if (p.inventory.length < BAG_SIZE) { p.inventory.push(fixedItem('jelly_potion')); g.toast('Получено: Желейное зелье (в сумке)', '#8fd14f'); } else { p.potions.heal++; g.toast('Получено: зелье лечения', '#8fd14f'); } Sfx.play('potion'); });
         return g.say('sl_fisher', [f.sljellyDead ? 'С тех пор как Страж лопнул, рыба вернулась в лагуну!' : 'Медузий Страж распугал всю рыбу в лагуне. Эх...']);
       case 'sl_kid': return g.say('sl_kid', [pick(['А правда, что у людей внутри не желе? Фу-у!', 'Я умею прыгать выше всех! Ну, почти выше всех.', 'Мама говорит, зайцы-слизни пугливые. Не гоняйся за ними!', 'Король раньше катал нас на спине. Верни его, а?'])]);
+      case 'sl_guide': return g.say('sl_guide', [pick([
+        'Домой тебя вернут только Часы: открой их, вкладка «Домой». Но тогда наш мир закроется насовсем — не спеши!',
+        'Слизь боится огня. Искра [K] жжёт её сильнее, а горящий фонарь — лучший друг в Студенистом лесу.',
+        'Староста Студень у костра. Если у него есть для тебя дело — не откладывай.',
+        'Мы строили портал сто лет. Ты бы видел{|а}, как Пип таскал капельки — по одной!',
+      ])]);
       case 'sl_guard': return g.say('sl_guard', [f.slgiantDead && f.sljellyDead ? (f.slkingDead ? 'Ворота открыты, а во дворце тишина. Спасибо тебе.' : 'Пузырь лопнул! Король там, внутри. Удачи...') : `Ворота держит пузырь. Стражи живы: ${(f.slgiantDead ? 0 : 1) + (f.sljellyDead ? 0 : 1)} из 2.`]);
     }
   },
@@ -864,13 +912,16 @@ const SlimeWorld = {
     if (!D) return;
     p.inventory = p.inventory.filter(i => i.uid !== item.uid);
     D.act(p); Sfx.play('potion'); FX.burst(p.x, p.y - 10, 12, ['#8fd14f', '#e8ff9a', '#ffffff'], 50, 0.5);
-    g.toast('Выпито: ' + item.name + ' — ' + D.text, '#8fd14f');
+    g.toast((D.verb || 'Выпито') + ': ' + item.name + ' — ' + D.text, '#8fd14f');
   },
   // каждый кадр в мире слизней
   update(dt) {
     const g = Game; if (!g.map || g.map.id !== 'slime' || dt <= 0) return;
     const p = g.player, m = g.map;
     SlPuddles.update(dt);
+    const onArch = tget(m, Math.floor(p.x / TILE), Math.floor(p.y / TILE)) === T.SL_ARCH; // погасший портал: подсказать дорогу домой
+    if (onArch && !this.archT) { this.archT = 1; g.toast(g.flags.clockBroken ? 'Портал погас навсегда' : 'Портал погас. Домой — через Часы Безвременья, вкладка «Домой»', '#8fd14f'); }
+    if (!onArch) this.archT = 0;
     for (const c of this.critters) { // зайцы прыгают, улитки ползут, крабы бегают боком; от героя убегают
       c.anim += dt; c.t -= dt;
       const d = dist(c.x, c.y, p.x, p.y), sp = c.type === 'snail' ? 6 : c.type === 'crab' ? 28 : 40;

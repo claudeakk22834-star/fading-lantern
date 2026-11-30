@@ -22,7 +22,7 @@ const AMBIENT = {
   overWinter: { kinds: ['snow'], max: 32, rate: 14 }, // поверхность зимой
 };
 const GLOW_KINDS = new Set(['firefly', 'spore', 'ember']);
-const DUST_COLORS = { over: ['#8b5a2b', '#a8743f'], cave: ['#3a3048', '#4a3f5c'], spire: ['#2c2442', '#4a3f5c'], grave: ['#3a2a20', '#38443a'], backrooms: ['#8a783c', '#b0a058'], clock: ['#4a3f5c', '#8b4a2b'], slime: ['#46a04e', '#7fd46e'], winter: ['#e8f2fa', '#c8dcec'] };
+const DUST_COLORS = { over: ['#8b5a2b', '#a8743f'], cave: ['#3a3048', '#4a3f5c'], spire: ['#2c2442', '#4a3f5c'], grave: ['#3a2a20', '#38443a'], backrooms: ['#8a783c', '#b0a058'], clock: ['#4a3f5c', '#8b4a2b'], slime: ['#46a04e', '#7fd46e'], winter: ['#e8f2fa', '#c8dcec'], tower: ['#4a3f5c', '#8b4a2b'] };
 
 const Effects = {
   amb: [],

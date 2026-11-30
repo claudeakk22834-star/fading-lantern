@@ -17,13 +17,13 @@ const Game = {
   quests: {}, flags: {}, rest: null, dropped: {},
 
   init() {
-    buildSprites(); buildGraveSprites(); buildCitySprites(); buildWinterSprites(); buildTiles(); buildSpireTiles(); buildGraveTiles(); buildCityTiles(); buildBackroomsTiles(); buildWinterTiles(); buildClockTiles(); buildSlimeTiles(); buildSlimeSprites();
+    buildSprites(); buildGraveSprites(); buildCitySprites(); buildWinterSprites(); buildTiles(); buildSpireTiles(); buildGraveTiles(); buildCityTiles(); buildBackroomsTiles(); buildWinterTiles(); buildClockTiles(); buildSlimeTiles(); buildSlimeSprites(); buildTowerTiles();
     this.maps.over = genOverworld(); this.maps.cave = genCave(); this.maps.spire = genSpire(); this.maps.grave = genGrave(); this.maps.winter = genWinter();
     this.loadSettings();
     const sv = savedLook(); applyAppearance(sv ? sv.look : DEFAULT_LOOK); // герой в главном меню — твой
   },
   defaultQuests() { const q = {}; for (const id in QUESTS) q[id] = { state: 'locked', progress: 0 }; return q; },
-  defaultFlags() { return { chests: {}, mush: {}, killed: {}, candles: {}, guardMoved: false, shard: false, bossDead: false, kingDead: false, cryptOpen: false, necroDead: false, beam: false, riftDead: false, treantDead: false, gotLantern: false, hasOil: false, lanternLit: false, gotSword: false, gatesOpen: false, backrooms: null, riftTalk: false, keeper: false, frostDead: false, hermitGift: false, seen: {}, scoreSent: false, clockwork: null, dateShift: 0, mentor: null, rewindsUsed: 0, rewindsLocked: false, clockLevel: 0, slimePortal: null, slgiantDead: false, sljellyDead: false, slkingDead: false, slFisherGift: false, emerald: null, slimeVisited: false }; },
+  defaultFlags() { return { chests: {}, mush: {}, killed: {}, candles: {}, guardMoved: false, shard: false, bossDead: false, kingDead: false, cryptOpen: false, necroDead: false, beam: false, riftDead: false, treantDead: false, gotLantern: false, hasOil: false, lanternLit: false, gotSword: false, gatesOpen: false, backrooms: null, riftTalk: false, keeper: false, frostDead: false, hermitGift: false, seen: {}, scoreSent: false, clockwork: null, dateShift: 0, mentor: null, rewindsUsed: 0, rewindsLocked: false, clockLevel: 0, slimePortal: null, slgiantDead: false, sljellyDead: false, slkingDead: false, slFisherGift: false, emerald: null, slimeVisited: false, slimeArrived: false, slimeHome: false, clockBroken: false, tour: null, clockPath: null, clockWinter: false, tower: null, towerDone: false, slimeSite: null, ny: null, nyDone: false }; },
 
   newGame() {
     FX.reset();
@@ -64,6 +64,7 @@ const Game = {
       data.flags = JSON.parse(JSON.stringify(this.flags)); data.flags.backrooms.state = 'done';
     }
     if (this.map.id === 'clock') { const s = this.flags.clockwork; Object.assign(data, { map: s.map, x: s.x * TILE + 8, y: (s.y + 1) * TILE + 12 }); }
+    if (this.map.id === 'tower') { const s = this.flags.tower.site; Object.assign(data, { map: 'over', x: s.x * TILE + 8, y: (s.y + 1) * TILE + 12 }); } // из башни сохраняемся у её двери
     return data;
   },
   saveGame() {
@@ -117,6 +118,10 @@ const Game = {
       if (this.flags.slimePortal) { Object.assign(this.flags.emerald, { crafted: true, set: true }); this.quests.q_emerald.state = 'done'; }
     }
     if (this.quests.q_slimes.state === 'done' && this.quests.q_emerald.state === 'locked' && !this.flags.slimePortal) this.quests.q_emerald.state = 'active';
+    // старые сейвы: путь часов по тому, что уже сделано. Зима — обычная функция часов, а не окончательный путь
+    if (this.flags.clockPath === 'winter') { this.flags.clockPath = null; this.flags.clockWinter = true; }
+    if (!this.flags.clockPath && (this.flags.slimeArrived || (this.flags.emerald && this.flags.emerald.set))) this.flags.clockPath = 'slime';
+    if (this.flags.dateShift) this.flags.clockWinter = true;
     delete this.maps.clock; Clockwork.reset(); this.hintQueue = [];
     if (!d.flags || !('lanternLit' in d.flags)) { // сейв до вводного квеста: герой уже снаряжён
       Object.assign(this.flags, { gotLantern: true, hasOil: true, lanternLit: true, gotSword: true, gatesOpen: true });
@@ -156,7 +161,10 @@ const Game = {
     if (s === 'intro') return 'title';
     if (this.region === 'backrooms') return 'backrooms';
     if (this.region === 'clock') return 'clock';
+    if (this.region && this.region.startsWith('tw_')) return this.bossActive ? 'boss' : 'clock'; // Часовая башня
     if (this.region && this.region.startsWith('sl_')) return this.bossActive ? 'boss' : 'slime';
+    if (this.region === 'ny_hollow') return this.bossActive ? 'boss' : 'winter';
+    if (this.region === 'village' && isNewYear()) return 'newyear'; // в праздник в городе играет новогодняя музыка
     if (this.region === 'ruins') return this.bossActive ? 'boss' : 'village';
     if (this.region === 'grove') return this.bossActive ? 'boss' : 'forest';
     if (this.region === 'crypt') return this.bossActive && !this.flags.necroDead ? 'boss' : 'grave';
@@ -242,10 +250,11 @@ const Game = {
     Mentor.addHome(id); // наставник Орвин у Вечного огня после встречи
     Emerald.addToMap(id); // осколок Изумрудной Капли, если он здесь ещё лежит
     m.obstacles = [...this.npcs, ...this.chests, ...this.fires];
+    NewYear.addToMap(id); // Новый год: Дед Мороз и ёлка на площади
     if (id === 'cave' && this.flags.shard) this.openSeal(false);
     if (id === 'cave' && this.flags.bossDead) this.openPortal(false);
     if (id === 'grave' && ritualLit() >= 4) openCrypt(false);
-    if (id === 'over') { setCityGates(this.flags.gatesOpen); applyWinterOverworld(m); SlimeWorld.applyOverworld(m); } // зимой озеро замерзает и открывается портал; зелёный разлом к слизням
+    if (id === 'over') { setCityGates(this.flags.gatesOpen); applyWinterOverworld(m); SlimeWorld.applyOverworld(m); ClockTower.applyOverworld(m); NewYear.applyOverworld(m); } // зимой озеро замерзает и открывается портал; зелёный разлом к слизням
     if (id === 'slime') SlimeWorld.onEnter(this, m);
     if (id === 'winter') { p.warmth = 100; this.blizzardT = 0; }
     this.markSeen(id);
@@ -254,7 +263,7 @@ const Game = {
     Watcher.reset(); Lag.clearHistory();
     this.region = regionAt(m, p.x, p.y);
     this.ambient = this.regionInfo().ambient;
-    this.showBanner(REGIONS[this.region].name);
+    this.announceRegion(this.region);
     this.snapCamera(); this.fade = 1;
   },
   spawnEnemies() {
@@ -274,6 +283,7 @@ const Game = {
     if (m.id === 'grave' && !this.flags.necroDead) { this.boss = makeEnemy('necro', 7, 23 * TILE + 8, 7 * TILE + 12); this.enemies.push(this.boss); }
     if (m.id === 'spire' && !this.flags.kingDead) { this.boss = makeEnemy('king', 12, KING_ARENA.x, KING_ARENA.y); this.enemies.push(this.boss); }
     if (m.id === 'slime') SlimeWorld.spawnBosses(this, m);
+    if (m.id === 'over') NewYear.spawn(this, m); // Новый год: снеговики, пакостники, Король Сугробов
     if (m.id === 'winter' && !this.flags.frostDead) this.enemies.push(makeEnemy('frost', Math.max(3, this.player.level), WINTER_THRONE.x * TILE + 8, (WINTER_THRONE.y - 1) * TILE + 12));
   },
   openPortal(announce = true) {
@@ -305,6 +315,13 @@ const Game = {
     if (this.region === 'winter_throne' && this.flags.frostDead) return { ...r, ambient: 0.42, drain: 0.6 };
     if (this.region === 'throne' && this.boss && this.boss.type === 'king' && !this.boss.dead && this.boss.phase === 3) return { ...r, ambient: 0.93 };
     return r;
+  },
+  // название места — тихой строкой в журнале, а не большим баннером посреди экрана; у границы зон не повторяется
+  announceRegion(reg) {
+    const n = REGIONS[reg] && REGIONS[reg].name; if (!n) return;
+    this.regionSeenT = this.regionSeenT || {};
+    if (this.time - (this.regionSeenT[n] ?? -99) < 30) return;
+    this.regionSeenT[n] = this.time; this.toast(n, '#c9c4d6');
   },
   showBanner(text) { if (this.bannerText !== text || this.bannerT <= 0) { this.bannerText = text; this.bannerT = 3.2; } },
   toast(text, color = '#e8e4f0') { this.toasts.unshift({ text, color, t: 2.6 }); if (this.toasts.length > 4) this.toasts.pop(); },
@@ -355,6 +372,10 @@ const Game = {
       case 'rewind': Clockwork.updateRewind(dt); FX.update(dt, dt); break;
       case 'timeshift': TimeShift.update(dt); FX.update(dt, dt); break;
       case 'mentor': Mentor.updateScene(dt); break;
+      case 'keeper': TombKeeper.updateScene(dt); break; // Хранитель гробниц отдаёт Каплю (js/slimestory.js)
+      case 'dropgame': DropGame.update(dt); FX.update(dt, dt); break; // мини-игра: Капля в Часы
+      case 'yearscene': YearsScene.update(dt); break; // катсцена «Сто лет»
+      case 'homeshift': SlimeStory.updateHome(dt); break; // единственный возврат домой
       case 'settings': Settings.update(); FX.update(dt, dt); break;
       case 'levelup': UI.updateLevelUp(); FX.update(dt, dt); break;
       case 'pause': UI.updatePause(); break;
@@ -379,11 +400,13 @@ const Game = {
     const p = this.player;
     if (simDt > 0) {
       p.update(simDt);
+      const calm = Tour.calm(); // экскурсия по Миру Слизней: монстры ещё не замечают героя
       for (const e of this.enemies) {
         if (e.dead) continue;
         tickStatus(e, simDt);
         if (e.dead) continue;
         const edt = e.slow > 0 ? simDt * 0.5 : simDt; // мороз замедляет всё: ходьбу и атаки
+        if (calm && !e.def.boss && e.hp >= e.maxHp) { Tour.calmUpdate(e, edt); continue; } // пока его не задели
         if (e.def.boss) {
           if (!this.bossActive || e !== this.boss) continue;
           updateEnemy(e, edt);
@@ -432,16 +455,18 @@ const Game = {
     this.cam.y = clamp(lerp(this.cam.y, p.y - 8 - H / 2, k), 0, m.h * TILE - H);
     // регион
     const reg = regionAt(m, p.x, p.y);
-    if (reg !== this.region) { this.region = reg; this.showBanner(REGIONS[reg].name); }
+    if (reg !== this.region) { this.region = reg; this.announceRegion(reg); }
     this.ambient = lerp(this.ambient, this.regionInfo().ambient, 1 - Math.exp(-2 * dt));
     // у каждой зоны свой босс: входишь — бой начинается, уходишь — босс ждёт
-    const zoneBoss = { lair: 'boss', throne: 'king', crypt: 'necro', ruins: 'rift', grove: 'treant', winter_throne: 'frost', sl_glade: 'slgiant', sl_lagoon: 'sljellyguard', sl_palace: 'slking' }[this.region];
+    const zoneBoss = { lair: 'boss', throne: 'king', crypt: 'necro', ruins: 'rift', grove: 'treant', winter_throne: 'frost', sl_glade: 'slgiant', sl_lagoon: 'sljellyguard', sl_palace: 'slking', sl_frostheart: 'slfrostguard', sl_swampheart: 'slswampqueen', sl_crater: 'sljamgolem', tw_top: 'timekeeper', ny_hollow: 'snowking' }[this.region];
     if (this.bossActive && this.boss && (this.boss.dead || this.boss.type !== zoneBoss)) this.bossActive = false;
     // noBoss — режим наблюдателя в тестовой версии: боссы не просыпаются
     if (zoneBoss && !this.bossActive && !this.noBoss) { const zb = this.enemies.find(e => e.type === zoneBoss && !e.dead); if (zb) this.boss = zb; }
     if (zoneBoss && this.boss && this.boss.type === zoneBoss && !this.boss.dead && !this.bossActive && !this.noBoss) {
       this.bossActive = true; Sfx.play('boss'); FX.addTrauma(0.7); Music.duck(-12, 1.2);
       if (SlimeWorld.isBoss(this.boss.type)) SlimeWorld.bossIntro(this.boss);
+      else if (this.boss.type === 'timekeeper') ClockTower.bossIntro(this.boss);
+      else if (this.boss.type === 'snowking') NewYear.bossIntro(this.boss);
       else if (this.boss.type === 'rift') { this.showBanner('Тварь из Разлома'); this.hint('rift', 'Тварь прыгает после красной линии и ныряет под землю. Вспышка [L] ослепляет её.'); }
       else if (this.boss.type === 'frost') { this.showBanner('Хозяйка Вьюги'); this.hint('frost', 'Хозяйка боится огня: Искра и пламя бьют её вдвое сильнее. Во время вьюги держись у жаровен.'); }
       else if (this.boss.type === 'treant') { this.showBanner('Гнилой Древень'); this.hint('treant', 'Древень боится огня: Искра [K] бьёт его втрое сильнее. Уходи от корней и веток.'); }
@@ -459,6 +484,9 @@ const Game = {
     Mentor.update(dt); // наставник Орвин ищет героя
     SlimeWorld.update(simDt); // звери, рыбы и лужи Мира Слизней
     Emerald.update(simDt); // осколки Изумрудной Капли: звон рядом, подбор
+    SlimeStory.update(simDt); // Хранитель гробниц ищет героя, экскурсия Булька
+    NewYear.update(simDt); // Новый год: звон подарков
+    ClockTower.update(simDt); // тропа к Часовой башне, маятники, шестерни, стрелка
     if (this.state === 'play') Guide.update(dt);
     if (this.state !== 'play') return;
     this.updateInteraction();
@@ -518,6 +546,8 @@ const Game = {
     else if (this.map.id === 'spire' && id === T.PORTAL) { Sfx.play('shield'); this.enterMap('cave', 43 * TILE + 8, 20 * TILE + 12); this.saveGame(); }
     else if (this.map.id === 'over' && id === T.SL_PORTAL) SlimeWorld.enter(); // зелёный разлом в Мир Слизней
     else if (this.map.id === 'slime' && id === T.SL_PORTAL) SlimeWorld.exit();
+    else if (this.map.id === 'over' && id === T.TW_DOOR) ClockTower.enter(); // тайная дверь Часовой башни
+    else if (this.map.id === 'tower' && id === T.CK_RIFT) ClockTower.leave();
     else if (this.map.id === 'over' && id === T.WPORTAL) { // зимний портал на замёрзшем озере
       Sfx.play('shield'); FX.screenFlash(0.6, '#e8f6ff');
       this.enterMap('winter', (WINTER_EXIT.x + 2) * TILE + 8, (WINTER_EXIT.y - 1) * TILE + 12); this.saveGame();
@@ -552,7 +582,7 @@ const Game = {
     for (const f of this.fires) if (f.kind === 'fire') consider(f, f.id === 'fire_village' && this.flags.hasOil && !this.flags.lanternLit ? 'Зажечь фонарь' : 'Отдохнуть');
     for (const c of this.candles) if (!c.lit) consider(c, 'Зажечь (6 света)');
     if (this.homeRift) consider(this.homeRift, 'Шагнуть к трещине');
-    Clockwork.consider(consider);
+    Clockwork.consider(consider); ClockTower.consider(consider); NewYear.consider(consider); // Смотритель Времени после победы
     this.prompt = best ? { x: best.o.x, y: best.o.y - (best.o === this.homeRift ? 56 : 30), text: '[E] ' + best.label } : null;
     if (best && tap('use')) {
       const o = best.o;
@@ -561,6 +591,8 @@ const Game = {
       else if (o.kind === 'chest') this.openChest(o);
       else if (o.kind === 'candle') tryLightCandle(o);
       else if (o.kind === 'clockped') Clockwork.take();
+      else if (o.kind === 'twkeeper') ClockTower.keeperChat();
+      else if (o.kind === 'nygift' || o.kind === 'nydaily') NewYear.use(o);
       else if (o.id === 'fire_village' && this.flags.hasOil && !this.flags.lanternLit) this.lightLantern();
       else this.restAt(o);
     }
@@ -579,6 +611,7 @@ const Game = {
     const q = this.quests, p = this.player;
     if (n.id.startsWith('sl_')) return SlimeWorld.talk(this, n); // жители Мира Слизней
     if (n.id === 'hermit') return hermitTalk(this);
+    if (n.id === 'frostfather') return NewYear.talk(); // Дед Мороз
     if (n.id === 'digger') {
       if (Emerald.digger(this)) return; // Ефим сплавляет осколки Изумрудной Капли
       const qg = q.q_grave;
@@ -782,6 +815,8 @@ const Game = {
   },
   bossDefeated(e) {
     if (SlimeWorld.isBoss(e.type)) return SlimeWorld.bossDefeated(e);
+    if (e.type === 'timekeeper') return ClockTower.bossDefeated(e);
+    if (e.type === 'snowking') return NewYear.bossDefeated(e);
     this.bossActive = false;
     if (e.type === 'rift' || e.type === 'treant' || e.type === 'frost') { // боссы локаций: редкая награда
       this.flags[e.type + 'Dead'] = true;
@@ -852,7 +887,9 @@ const Game = {
   },
   respawn() {
     if (this.map && this.map.id === 'backrooms') { Backrooms.lost(); this.toast('Закулисье отпустило тебя... навсегда.', '#d6c46a'); }
-    const p = this.player, r = this.rest;
+    const p = this.player, f = this.flags;
+    if (f.slimeArrived && !f.slimeHome && (!this.rest || this.rest.map !== 'slime')) this.rest = SlimeWorld.restPoint(); // из Мира Слизней домой — только через Часы
+    const r = this.rest;
     p.resetTimers(); p.hp = p.stats.maxHp; p.light = p.stats.maxLight; p.warmth = 100; this.deathCause = null;
     this.enterMap(r.map, r.x, r.y);
     this.state = 'play'; this.saveGame();

@@ -132,6 +132,7 @@ const WorldMap = {
     }
     const tm = g.timeMark; // отметка Часов Безвременья
     if (tm && tm.map === m.id) out.push({ kind: 'mark', tx: Math.floor(tm.x / TILE), ty: Math.floor(tm.y / TILE) });
+    NewYear.mapMarkers(m, add, out); // Морозная лощина и ёлка — цели новогоднего задания
     Emerald.mapMarkers(m, add); // ненайденный осколок Изумрудной Капли — там, где герой уже прошёл
     const sp = g.flags.slimePortal; // открывшийся разлом к слизням отмечен целью, пока в него не вошли
     if (sp && !g.flags.slimeVisited && m.id === 'over') out.push({ kind: 'goal', tx: sp.x, ty: sp.y });

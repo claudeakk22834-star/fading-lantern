@@ -20,6 +20,7 @@ Object.assign(Game, {
     for (const cd of this.candles) if (cd.lit) L.push({ x: cd.x, y: cd.y - 12, r: 34 + Math.sin(t * 9 + cd.x) * 1.5, tint: 'rgba(255,170,80,0.1)' });
     for (const e of this.enemies) if (e.type === 'wisp' && !e.dead) L.push({ x: e.x, y: e.y - 10, r: 18, tint: 'rgba(156,209,255,0.12)' });
     for (const mu of this.mushrooms) L.push({ x: mu.x, y: mu.y - 4, r: 13 + Math.sin(t * 3 + mu.x) * 1.5, tint: 'rgba(156,209,255,0.12)' });
+    NewYear.lights(L, t); // ёлка и подарки
     Emerald.lights(L, t); // зелёный ореол осколков Капли
     for (const l of this.tempLights) L.push({ x: l.x, y: l.y, r: l.r * clamp(l.life / 0.3, 0, 1) + 10 });
     if (this.homeRift) L.push({ x: this.homeRift.x, y: this.homeRift.y - 14, r: 46 + Math.sin(t * 2) * 2, tint: 'rgba(192,140,255,0.12)' });
@@ -70,10 +71,11 @@ Object.assign(Game, {
     const camX = Math.round(this.cam.x) + FX.shakeX, camY = Math.round(this.cam.y) + FX.shakeY;
     const c = bctx;
     c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
-    if (this.map.id === 'clock') Clockwork.drawBg(c, camX, camY, t); // шестерни и маятники под мостками
+    if (this.map.id === 'clock' || this.map.id === 'tower') Clockwork.drawBg(c, camX, camY, t); // шестерни и маятники под мостками (и в Часовой башне)
     drawMap(c, this.map, camX, camY, t);
     Clockwork.drawFloorFx(c, camX, camY, t); // стена со сбоем, трещины, падающие плиты
     SlimeWorld.drawFloor(c, camX, camY, t); // лужи кислоты, следы улиток
+    ClockTower.drawFloor(c, camX, camY, t); // стрелка Зала стрелок
     for (const tg of this.telegraphs) this.drawTelegraph(c, tg, camX, camY, false);
     if (this.boss && this.boss.type === 'king' && this.bossActive) drawKingAura(c, this.boss, camX, camY);
     // объекты, отсортированные по Y
@@ -94,6 +96,8 @@ Object.assign(Game, {
     Clockwork.addToList(list, c, camX, camY, t); // часы на пьедестале
     SlimeWorld.addToList(list, c, camX, camY, t); // звери-слизни и рыбы
     Emerald.addToList(list, c, camX, camY, t); // осколки Изумрудной Капли
+    NewYear.addToList(list, c, camX, camY, t); // ёлка, подарки
+    ClockTower.addToList(list, c, camX, camY, t); // маятники и пилы башни
     for (const it of this.pickups) list.push({ y: it.y, d: () => drawPickup(c, it, camX, camY) });
     for (const e of this.enemies) list.push({ y: e.y, d: () => drawEnemy(c, e, camX, camY) });
     for (const a of this.afterimages) list.push({ y: a.y - 1, d: () => drawSprite(c, SPR.hero[a.dir][0], a.x, a.y, camX, camY, true, a.life / 0.22 * 0.45) });
@@ -115,6 +119,9 @@ Object.assign(Game, {
     Watcher.drawRim(c, camX, camY);
     Clockwork.drawGlow(c, camX, camY, t);
     Emerald.drawGlow(c, camX, camY, t); // столб света над осколком виден и в темноте
+    NewYear.drawGlow(c, camX, camY, t); // гирлянды и огни ёлки
+    ClockTower.drawGlow(c, camX, camY, t); // золотая тропа к башне
+    SlimeStory.drawWorld(c, camX, camY, t); // летящие осколки, огромные часы, портал и слизни в катсценах
     if (this.state !== 'noclip') drawLanternGlow(c, p, camX, camY); // ореол фонаря в руке
     FX.drawAnims(c, camX, camY); // вспышка, взрывы, искры удара (Blender)
     for (const cd of this.candles) drawCandleGlow(c, cd, camX, camY, t);
@@ -133,6 +140,7 @@ Object.assign(Game, {
     if (this.state === 'clockin') Clockwork.drawTrans(c);
     if (this.state === 'rewind') Clockwork.drawRewind(c);
     if (this.state === 'timeshift') TimeShift.draw(c);
+    if (this.state === 'homeshift') SlimeStory.drawHome(c);
     if (FX.flash > 0) { c.globalAlpha = clamp(FX.flash, 0, 1); c.fillStyle = FX.flashColor; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
     this.blit();
     // UI-слой
@@ -141,8 +149,9 @@ Object.assign(Game, {
     FX.drawTexts(u, camX, camY);
     if (this.state === 'play') UI.drawPrompt(u, this.prompt, camX, camY);
     UI.drawVignette(u);
-    if (this.state !== 'rewind' && this.state !== 'mentor') UI.drawHUD(u);
+    if (this.state !== 'rewind' && this.state !== 'mentor' && !SlimeStory.hidesHud()) UI.drawHUD(u);
     if (this.state === 'mentor') Mentor.drawBars(u); // катсцена: рамки кадра
+    SlimeStory.drawUI(u); // рамки и подписи катсцен пути к слизням
     Guide.draw(u, camX, camY); // золотая стрелка к цели
     Clockwork.drawHUD(u); // таймер обрушения
     switch (this.state) {
@@ -153,6 +162,7 @@ Object.assign(Game, {
       case 'settings': Settings.draw(u); break;
       case 'choice': Backrooms.drawChoice(u); break;
       case 'clock': staged(u, () => ClockUI.draw(u), 'rgba(7,5,12,0.6)'); break;
+      case 'dropgame': staged(u, () => DropGame.draw(u), 'rgba(7,5,12,0.86)'); break;
       case 'rewind': Clockwork.drawRewindUI(u); break;
       case 'levelup': staged(u, () => UI.drawLevelUp(u), 'rgba(13,11,20,0.75)'); break;
       case 'pause': UI.drawPause(u); break;
